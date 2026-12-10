@@ -31,6 +31,11 @@ describe('App UI integration', () => {
     fireEvent.click(screen.getByLabelText('Charm Lightning / Transmission'));
     expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy();
 
+    // Search full Lucide catalog in Inspector charm picker
+    const iconSearch = screen.getByLabelText('Search Lucide icons');
+    fireEvent.change(iconSearch, { target: { value: 'utility-pole' } });
+    fireEvent.click(screen.getByLabelText('Lucide icon utility-pole'));
+
     fireEvent.change(screen.getByLabelText('New metadata field name'), {
       target: { value: 'Region' },
     });

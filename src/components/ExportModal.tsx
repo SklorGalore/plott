@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Download, FileCode2, Image as ImageIcon, X } from 'lucide-react';
+import { useIconCacheVersion } from '@/components/CharmIcon';
 import { copySvgToClipboard, downloadPng, downloadSvg } from '@/core/export';
+import { preloadIconsForProject } from '@/core/icons';
 import { hasActiveFilter } from '@/core/metadata';
 import { renderStandaloneSvg } from '@/core/renderSvg';
 import { DEFAULT_EXPORT_OPTIONS, type ExportOptions } from '@/core/types';
@@ -13,6 +15,13 @@ export function ExportModal() {
   const [options, setOptions] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const iconVersion = useIconCacheVersion();
+
+  useEffect(() => {
+    if (drawer === 'export') {
+      void preloadIconsForProject(project);
+    }
+  }, [drawer, project]);
 
   const filterActive = hasActiveFilter(filter);
   const layoutOpts = useMemo(
@@ -22,7 +31,7 @@ export function ExportModal() {
 
   const svgMarkup = useMemo(
     () => (drawer === 'export' ? renderStandaloneSvg(project, options, layoutOpts) : ''),
-    [drawer, project, options, layoutOpts],
+    [drawer, project, options, layoutOpts, iconVersion],
   );
 
   const previewUrl = useMemo(() => {
@@ -36,7 +45,7 @@ export function ExportModal() {
     setBusy(true);
     try {
       if (options.format === 'svg') {
-        downloadSvg(project, options, layoutOpts);
+        await downloadSvg(project, options, layoutOpts);
       } else {
         await downloadPng(project, options, layoutOpts);
       }

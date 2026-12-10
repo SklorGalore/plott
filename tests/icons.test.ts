@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CHARM_ICONS, getCharmById, renderCharmSvgString } from '@/core/icons';
+import {
+  ALL_LUCIDE_ICON_NAMES,
+  CHARM_ICONS,
+  getCharmById,
+  isLucideIconName,
+  loadLucideIconElements,
+  preloadIconsForProject,
+  renderCharmSvgString,
+  searchLucideIcons,
+} from '@/core/icons';
 import { buildLegendEntries, createIconResolver } from '@/core/metadata';
 import { computeChartLayout } from '@/core/layout';
 import { renderStandaloneSvg } from '@/core/renderSvg';
@@ -45,5 +54,34 @@ describe('charms / icons for categories', () => {
     const svg = renderStandaloneSvg(project, { includeLegend: true });
     expect(svg).toContain('points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"'); // zap charm
     expect(svg).toContain('M8.5 14.5'); // flame charm
+  });
+
+  it('supports searching, lazy-loading, and exporting any of the 1,800+ Lucide icons', async () => {
+    expect(ALL_LUCIDE_ICON_NAMES.length).toBeGreaterThan(1500);
+    expect(isLucideIconName('utility-pole')).toBe(true);
+    expect(isLucideIconName('battery-charging')).toBe(true);
+    expect(isLucideIconName('not-a-real-lucide-icon-xyz')).toBe(false);
+
+    const { matches } = searchLucideIcons('utility pole');
+    expect(matches).toContain('utility-pole');
+
+    // Lazy-load utility-pole from lucide-react/dynamicIconImports
+    const elements = await loadLucideIconElements('utility-pole');
+    expect(elements).not.toBeNull();
+    expect(elements!.length).toBeGreaterThan(0);
+    expect(elements!.join('')).toContain('<path ');
+
+    // Preload and render into standalone SVG
+    const outageTpl = PROJECT_TEMPLATES.find((t) => t.id === 'grid-outages')!;
+    const project = outageTpl.create();
+    project.items[0].icon = 'utility-pole';
+    project.settings.iconFieldMap = {
+      ...project.settings.iconFieldMap,
+      Voltage: { '500 kV': 'power-off' },
+    };
+
+    await preloadIconsForProject(project);
+    const svg = renderStandaloneSvg(project, { includeLegend: true });
+    expect(svg).toContain(elements![0]);
   });
 });

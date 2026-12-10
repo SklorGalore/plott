@@ -7,6 +7,7 @@ import { InspectorPanel } from '@/components/InspectorPanel';
 import { TaskSidebar } from '@/components/TaskSidebar';
 import { TimelineCanvas } from '@/components/TimelineCanvas';
 import { TopBar } from '@/components/TopBar';
+import { preloadIconsForProject } from '@/core/icons';
 import { computeChartLayout } from '@/core/layout';
 import { THEME_TOKENS } from '@/core/themes';
 import { GanttProvider, useGanttStore } from '@/store/useGanttStore';
@@ -29,6 +30,11 @@ function Workspace() {
     [project, filter],
   );
   const theme = THEME_TOKENS[project.settings.theme];
+
+  // Preload any non-curated Lucide icons referenced in the project
+  useEffect(() => {
+    void preloadIconsForProject(project);
+  }, [project]);
 
   const colCount = project.settings.visibleColumns?.length ?? 0;
   const minSidebarForCols = 260 + colCount * 84 + (colCount > 0 ? 56 : 0);

@@ -1,3 +1,4 @@
+import { preloadIconsForProject } from './icons';
 import type { LayoutOptions } from './layout';
 import { renderStandaloneSvg } from './renderSvg';
 import type { ExportOptions, GanttProject } from './types';
@@ -30,11 +31,12 @@ export function downloadTextFile(
   triggerDownload(blob, filename);
 }
 
-export function downloadSvg(
+export async function downloadSvg(
   project: GanttProject,
   options: Partial<ExportOptions> = {},
   layoutOptions: LayoutOptions = {},
-): void {
+): Promise<void> {
+  await preloadIconsForProject(project);
   const svgString = renderStandaloneSvg(project, options, layoutOptions);
   const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   triggerDownload(blob, `${slugifyFilename(project.title)}.svg`);
@@ -45,6 +47,7 @@ export async function copySvgToClipboard(
   options: Partial<ExportOptions> = {},
   layoutOptions: LayoutOptions = {},
 ): Promise<void> {
+  await preloadIconsForProject(project);
   const svgString = renderStandaloneSvg(project, options, layoutOptions);
   await navigator.clipboard.writeText(svgString);
 }
@@ -54,6 +57,7 @@ export async function renderPngBlob(
   options: Partial<ExportOptions> = {},
   layoutOptions: LayoutOptions = {},
 ): Promise<Blob> {
+  await preloadIconsForProject(project);
   const scale = options.scale ?? 2;
   const svgString = renderStandaloneSvg(project, options, layoutOptions);
 
