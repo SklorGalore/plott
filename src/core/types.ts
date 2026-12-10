@@ -185,9 +185,14 @@ export interface FlatRow {
 }
 
 export type ExportPreset = 'auto' | 'slide-16-9' | 'report' | 'compact';
+export type SlideFitMode = 'paginate' | 'single';
+export type BarLabelMode = 'auto' | 'inside' | 'none';
 
 export interface ExportOptions {
   preset: ExportPreset;
+  slideFit: SlideFitMode;
+  barLabels: BarLabelMode;
+  includeColumns: boolean;
   format: 'svg' | 'png';
   scale: 1 | 2 | 3;
   background: 'card' | 'transparent';
@@ -196,12 +201,16 @@ export interface ExportOptions {
   useActiveFilter: boolean;
   tightBounds: boolean;
   compactRows: boolean;
+  sharpCorners: boolean;
   sidebarWidth: number;
   padding: number;
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   preset: 'auto',
+  slideFit: 'paginate',
+  barLabels: 'auto',
+  includeColumns: true,
   format: 'svg',
   scale: 2,
   background: 'card',
@@ -210,6 +219,7 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   useActiveFilter: true,
   tightBounds: false,
   compactRows: false,
+  sharpCorners: false,
   sidebarWidth: 320,
   padding: 28,
 };

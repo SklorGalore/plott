@@ -1,6 +1,6 @@
 import { preloadIconsForProject } from './icons';
 import type { LayoutOptions } from './layout';
-import { renderStandaloneSvg } from './renderSvg';
+import { getSvgDimensions, renderExportPages, renderStandaloneSvg } from './renderSvg';
 import type { ExportOptions, GanttProject } from './types';
 
 function slugifyFilename(title: string): string {
@@ -31,41 +31,8 @@ export function downloadTextFile(
   triggerDownload(blob, filename);
 }
 
-export async function downloadSvg(
-  project: GanttProject,
-  options: Partial<ExportOptions> = {},
-  layoutOptions: LayoutOptions = {},
-): Promise<void> {
-  await preloadIconsForProject(project);
-  const svgString = renderStandaloneSvg(project, options, layoutOptions);
-  const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-  triggerDownload(blob, `${slugifyFilename(project.title)}.svg`);
-}
-
-export async function copySvgToClipboard(
-  project: GanttProject,
-  options: Partial<ExportOptions> = {},
-  layoutOptions: LayoutOptions = {},
-): Promise<void> {
-  await preloadIconsForProject(project);
-  const svgString = renderStandaloneSvg(project, options, layoutOptions);
-  await navigator.clipboard.writeText(svgString);
-}
-
-export async function renderPngBlob(
-  project: GanttProject,
-  options: Partial<ExportOptions> = {},
-  layoutOptions: LayoutOptions = {},
-): Promise<Blob> {
-  await preloadIconsForProject(project);
-  const scale = options.scale ?? 2;
-  const svgString = renderStandaloneSvg(project, options, layoutOptions);
-
-  const widthMatch = /width="(\d+)"/.exec(svgString);
-  const heightMatch = /height="(\d+)"/.exec(svgString);
-  const width = widthMatch ? Number(widthMatch[1]) : 1200;
-  const height = heightMatch ? Number(heightMatch[1]) : 600;
-
+async function rasterizeSvgToPngBlob(svgString: string, scale = 2): Promise<Blob> {
+  const { width, height } = getSvgDimensions(svgString);
   const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(svgBlob);
 
@@ -99,12 +66,80 @@ export async function renderPngBlob(
   }
 }
 
+export async function downloadSvg(
+  project: GanttProject,
+  options: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
+  pageIndex?: number,
+): Promise<void> {
+  await preloadIconsForProject(project);
+  const pages = renderExportPages(project, options, layoutOptions);
+  const slug = slugifyFilename(project.title);
+
+  if (pageIndex !== undefined && pages[pageIndex]) {
+    const suffix = pages.length > 1 ? `-slide-${pageIndex + 1}` : '';
+    const blob = new Blob([pages[pageIndex]], { type: 'image/svg+xml;charset=utf-8' });
+    triggerDownload(blob, `${slug}${suffix}.svg`);
+    return;
+  }
+
+  for (let i = 0; i < pages.length; i++) {
+    const suffix = pages.length > 1 ? `-slide-${i + 1}` : '';
+    const blob = new Blob([pages[i]], { type: 'image/svg+xml;charset=utf-8' });
+    triggerDownload(blob, `${slug}${suffix}.svg`);
+    if (pages.length > 1 && i < pages.length - 1) {
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  }
+}
+
+export async function copySvgToClipboard(
+  project: GanttProject,
+  options: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
+  pageIndex = 0,
+): Promise<void> {
+  await preloadIconsForProject(project);
+  const pages = renderExportPages(project, options, layoutOptions);
+  const svgString = pages[pageIndex] ?? pages[0];
+  await navigator.clipboard.writeText(svgString);
+}
+
+export async function renderPngBlob(
+  project: GanttProject,
+  options: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
+): Promise<Blob> {
+  await preloadIconsForProject(project);
+  const scale = options.scale ?? 2;
+  const svgString = renderStandaloneSvg(project, options, layoutOptions);
+  return rasterizeSvgToPngBlob(svgString, scale);
+}
+
 export async function downloadPng(
   project: GanttProject,
   options: Partial<ExportOptions> = {},
   layoutOptions: LayoutOptions = {},
+  pageIndex?: number,
 ): Promise<void> {
+  await preloadIconsForProject(project);
   const scale = options.scale ?? 2;
-  const blob = await renderPngBlob(project, options, layoutOptions);
-  triggerDownload(blob, `${slugifyFilename(project.title)}@${scale}x.png`);
+  const pages = renderExportPages(project, options, layoutOptions);
+  const slug = slugifyFilename(project.title);
+
+  if (pageIndex !== undefined && pages[pageIndex]) {
+    const suffix = pages.length > 1 ? `-slide-${pageIndex + 1}` : '';
+    const blob = await rasterizeSvgToPngBlob(pages[pageIndex], scale);
+    triggerDownload(blob, `${slug}${suffix}@${scale}x.png`);
+    return;
+  }
+
+  for (let i = 0; i < pages.length; i++) {
+    const suffix = pages.length > 1 ? `-slide-${i + 1}` : '';
+    const blob = await rasterizeSvgToPngBlob(pages[i], scale);
+    triggerDownload(blob, `${slug}${suffix}@${scale}x.png`);
+    if (pages.length > 1 && i < pages.length - 1) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
 }

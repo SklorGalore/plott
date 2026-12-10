@@ -13,6 +13,7 @@ import {
 } from './metadata';
 import { flattenVisibleRows, getProjectDateBounds } from './tree';
 import type {
+  BarLabelMode,
   Density,
   FilterState,
   FlatRow,
@@ -105,6 +106,14 @@ export interface LayoutOptions {
   axisZoomOverride?: ZoomLevel;
   /** Override row density (e.g. compact rows for slides/reports) */
   densityOverride?: Density;
+  /** Override exact row height in px (e.g. for fitting into exact 16:9 slide height) */
+  rowHeightOverride?: number;
+  /** Control bar text labels on timeline */
+  barLabelMode?: BarLabelMode;
+  /** Override date bounds (used by multi-slide pagination to lock the calendar axis across pages) */
+  boundsOverride?: { startDay: number; endDay: number };
+  /** Override visible rows directly (used by paginated slide rendering) */
+  rowsOverride?: FlatRow[];
   /** Override "today" for deterministic tests */
   todayOverride?: string;
   /** Optional active filter state */
@@ -311,32 +320,53 @@ export function computeChartLayout(
   const sortedItems = sortProjectItems(filtered.items, options.sort);
   const colorResolver = createColorResolver(project);
   const iconResolver = createIconResolver(project);
-  const rows = flattenVisibleRows(sortedItems, 'indigo', colorResolver, iconResolver);
-  const rawBounds = getProjectDateBounds(
-    filtered.items.length > 0 ? filtered.items : items,
-    settings.zoom,
-    Boolean(options.tightBounds),
-  );
+  const rows =
+    options.rowsOverride ??
+    flattenVisibleRows(sortedItems, 'indigo', colorResolver, iconResolver);
+  const rawBounds =
+    options.boundsOverride ??
+    getProjectDateBounds(
+      filtered.items.length > 0 ? filtered.items : items,
+      settings.zoom,
+      Boolean(options.tightBounds),
+    );
   const dayWidth = options.dayWidthOverride ?? DAY_WIDTH_BY_ZOOM[settings.zoom];
   const axisZoom = options.axisZoomOverride ?? settings.zoom;
   const effectiveDensity = options.densityOverride ?? settings.density;
+  const barLabelMode: BarLabelMode = options.barLabelMode ?? 'auto';
 
   const startDay = rawBounds.startDay;
   let endDay = rawBounds.endDay;
-  if (!options.tightBounds) {
+  if (!options.tightBounds && !options.boundsOverride) {
     const minPx = Math.max(640, options.minTimelineWidth ?? 640);
     const minDaysForWidth = Math.ceil(minPx / dayWidth);
     endDay = Math.max(rawBounds.endDay, startDay + minDaysForWidth);
   }
   const totalDays = Math.max(1, endDay - startDay);
 
-  const topHeaderHeight = 26;
-  const bottomHeaderHeight = 30;
-  const headerHeight = topHeaderHeight + bottomHeaderHeight;
-  const rowHeight = effectiveDensity === 'compact' ? 34 : 42;
-  const barHeight = effectiveDensity === 'compact' ? 19 : 24;
-  const subtaskBarHeight = effectiveDensity === 'compact' ? 15 : 19;
-  const milestoneSize = effectiveDensity === 'compact' ? 12 : 14;
+  const topHeaderHeight = 24;
+  const bottomHeaderHeight = 28;
+  const headerHeight =
+    options.rowHeightOverride && options.rowHeightOverride < 26
+      ? 46
+      : topHeaderHeight + bottomHeaderHeight;
+  const rowHeight =
+    options.rowHeightOverride ?? (effectiveDensity === 'compact' ? 34 : 42);
+  const barHeight = options.rowHeightOverride
+    ? Math.max(8, Math.min(24, Math.round(rowHeight * 0.6)))
+    : effectiveDensity === 'compact'
+      ? 19
+      : 24;
+  const subtaskBarHeight = options.rowHeightOverride
+    ? Math.max(7, Math.min(19, Math.round(rowHeight * 0.48)))
+    : effectiveDensity === 'compact'
+      ? 15
+      : 19;
+  const milestoneSize = options.rowHeightOverride
+    ? Math.max(8, Math.min(14, Math.round(rowHeight * 0.38)))
+    : effectiveDensity === 'compact'
+      ? 12
+      : 14;
 
   const timelineWidth = Math.max(240, Math.ceil(totalDays * dayWidth));
   const bodyHeight = Math.max(
@@ -427,9 +457,9 @@ export function computeChartLayout(
         milestoneCx: cx,
         milestoneSize,
         labelText: row.item.name,
-        labelPlacement: 'right',
+        labelPlacement: barLabelMode === 'none' ? 'none' : 'right',
         labelX: cx + milestoneSize * 0.85 + 6,
-        secondaryLabel: secondary,
+        secondaryLabel: barLabelMode === 'auto' ? secondary : undefined,
       };
     }
 
@@ -522,7 +552,14 @@ export function computeChartLayout(
     const labelText = row.item.name;
     const estimatedLabelW = estimateTextWidth(labelText, 11.5);
     const iconAllowance = row.resolvedIcon ? 16 : 0;
-    const fitsInside = barWidth >= estimatedLabelW + iconAllowance + 20;
+    const fitsInside = h >= 15 && barWidth >= estimatedLabelW + iconAllowance + 20;
+
+    let labelPlacement: 'inside' | 'right' | 'none' = 'none';
+    if (barLabelMode === 'auto') {
+      labelPlacement = fitsInside ? 'inside' : 'right';
+    } else if (barLabelMode === 'inside') {
+      labelPlacement = fitsInside ? 'inside' : 'none';
+    }
 
     return {
       row,
@@ -539,9 +576,9 @@ export function computeChartLayout(
       milestoneCx: 0,
       milestoneSize: 0,
       labelText,
-      labelPlacement: fitsInside ? 'inside' : 'right',
-      labelX: fitsInside ? barX + 10 + iconAllowance : barX + barWidth + 9,
-      secondaryLabel: assignee,
+      labelPlacement,
+      labelX: labelPlacement === 'inside' ? barX + 10 + iconAllowance : barX + barWidth + 9,
+      secondaryLabel: barLabelMode === 'auto' ? assignee : undefined,
     };
   });
 

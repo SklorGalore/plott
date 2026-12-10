@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   FileCode2,
@@ -14,12 +16,14 @@ import { hasActiveFilter } from '@/core/metadata';
 import {
   EXPORT_PRESETS,
   getSvgDimensions,
-  renderStandaloneSvg,
+  renderExportPages,
 } from '@/core/renderSvg';
 import {
   DEFAULT_EXPORT_OPTIONS,
+  type BarLabelMode,
   type ExportOptions,
   type ExportPreset,
+  type SlideFitMode,
 } from '@/core/types';
 import { useGanttStore } from '@/store/useGanttStore';
 
@@ -32,10 +36,14 @@ export function ExportModal() {
   const [options, setOptions] = useState<ExportOptions>({
     ...DEFAULT_EXPORT_OPTIONS,
     preset: 'slide-16-9',
+    slideFit: 'paginate',
+    barLabels: 'inside',
     tightBounds: true,
     compactRows: true,
+    sharpCorners: EXPORT_PRESETS['slide-16-9'].defaultSharpCorners,
     padding: EXPORT_PRESETS['slide-16-9'].defaultPadding,
   });
+  const [pageIdx, setPageIdx] = useState(0);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const iconVersion = useIconCacheVersion();
@@ -55,41 +63,53 @@ export function ExportModal() {
     [filterActive, options.useActiveFilter, filter, sort],
   );
 
-  const svgMarkup = useMemo(
-    () => (drawer === 'export' ? renderStandaloneSvg(project, options, layoutOpts) : ''),
+  const pages = useMemo(
+    () => (drawer === 'export' ? renderExportPages(project, options, layoutOpts) : []),
     [drawer, project, options, layoutOpts, iconVersion],
   );
 
+  useEffect(() => {
+    if (pageIdx >= pages.length && pages.length > 0) {
+      setPageIdx(0);
+    }
+  }, [pageIdx, pages.length]);
+
+  const activeSvg = pages[pageIdx] ?? pages[0] ?? '';
+
   const dims = useMemo(
-    () => (svgMarkup ? getSvgDimensions(svgMarkup) : null),
-    [svgMarkup],
+    () => (activeSvg ? getSvgDimensions(activeSvg) : null),
+    [activeSvg],
   );
 
   const previewUrl = useMemo(() => {
-    if (!svgMarkup) return '';
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
-  }, [svgMarkup]);
+    if (!activeSvg) return '';
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(activeSvg)}`;
+  }, [activeSvg]);
 
   if (drawer !== 'export') return null;
 
   const selectPreset = (presetId: ExportPreset) => {
     const info = EXPORT_PRESETS[presetId];
+    setPageIdx(0);
     setOptions((o) => ({
       ...o,
       preset: presetId,
       padding: info.defaultPadding,
       tightBounds: info.defaultTight,
       compactRows: info.defaultCompact,
+      sharpCorners: info.defaultSharpCorners,
+      barLabels: info.defaultBarLabels,
     }));
   };
 
-  const handleDownload = async () => {
+  const handleDownload = async (onlyCurrentPage = false) => {
     setBusy(true);
     try {
+      const targetPage = onlyCurrentPage ? pageIdx : undefined;
       if (options.format === 'svg') {
-        await downloadSvg(project, options, layoutOpts);
+        await downloadSvg(project, options, layoutOpts, targetPage);
       } else {
-        await downloadPng(project, options, layoutOpts);
+        await downloadPng(project, options, layoutOpts, targetPage);
       }
     } finally {
       setBusy(false);
@@ -97,10 +117,12 @@ export function ExportModal() {
   };
 
   const handleCopySvg = async () => {
-    await copySvgToClipboard(project, options, layoutOpts);
+    await copySvgToClipboard(project, options, layoutOpts, pageIdx);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
+
+  const hasCustomColumns = (project.settings.visibleColumns?.length ?? 0) > 0;
 
   return (
     <div
@@ -124,7 +146,7 @@ export function ExportModal() {
           <div>
             <h2 className="text-sm font-semibold">Export Chart</h2>
             <p className="text-[11px] opacity-60">
-              Tight slide &amp; report presets — deterministic vector SVG &amp; Retina PNG
+              True 16:9 PowerPoint decks (single or auto-paginated) &amp; tight report exports
             </p>
           </div>
           <button
@@ -159,36 +181,74 @@ export function ExportModal() {
               <img
                 src={previewUrl}
                 alt={`Preview of ${project.title}`}
-                className="max-w-full max-h-[62vh] object-contain rounded-lg shadow-lg"
+                className={`max-w-full max-h-[60vh] object-contain shadow-lg ${
+                  options.sharpCorners ? 'rounded-none' : 'rounded-lg'
+                }`}
               />
             )}
-            {dims && (
-              <div
-                className={`text-[11px] tabular-nums px-2.5 py-1 rounded-full border ${
-                  isDark
-                    ? 'bg-[#131720] border-[#252D3C] text-zinc-400'
-                    : 'bg-white border-zinc-200 text-zinc-500'
-                }`}
-              >
-                {dims.width} × {dims.height} px
-                {options.format === 'png' && options.scale > 1 && (
-                  <span>
-                    {' '}
-                    · {options.scale}x PNG: {dims.width * options.scale} ×{' '}
-                    {dims.height * options.scale} px
+
+            {/* Slide pagination controls + exact dimensions badge */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {pages.length > 1 && (
+                <div
+                  className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-full border text-xs font-medium ${
+                    isDark
+                      ? 'bg-[#131720] border-[#252D3C] text-zinc-200'
+                      : 'bg-white border-zinc-200 text-zinc-800'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={pageIdx === 0}
+                    onClick={() => setPageIdx((i) => Math.max(0, i - 1))}
+                    aria-label="Previous slide"
+                    className="p-0.5 rounded-full hover:bg-current/10 disabled:opacity-30 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="px-2 tabular-nums text-[11px] font-semibold">
+                    Slide {pageIdx + 1} of {pages.length}
                   </span>
-                )}
-              </div>
-            )}
+                  <button
+                    type="button"
+                    disabled={pageIdx >= pages.length - 1}
+                    onClick={() => setPageIdx((i) => Math.min(pages.length - 1, i + 1))}
+                    aria-label="Next slide"
+                    className="p-0.5 rounded-full hover:bg-current/10 disabled:opacity-30 cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {dims && (
+                <div
+                  className={`text-[11px] tabular-nums px-2.5 py-1 rounded-full border ${
+                    isDark
+                      ? 'bg-[#131720] border-[#252D3C] text-zinc-400'
+                      : 'bg-white border-zinc-200 text-zinc-500'
+                  }`}
+                >
+                  {dims.width} × {dims.height} px
+                  {options.format === 'png' && options.scale > 1 && (
+                    <span>
+                      {' '}
+                      · {options.scale}x PNG: {dims.width * options.scale} ×{' '}
+                      {dims.height * options.scale} px
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Right Options Column */}
           <div
-            className={`w-full md:w-80 shrink-0 border-t md:border-t-0 md:border-l p-5 space-y-4 overflow-y-auto ${
+            className={`w-full md:w-82 shrink-0 border-t md:border-t-0 md:border-l p-5 space-y-4 overflow-y-auto ${
               isDark ? 'border-[#1F2530]' : 'border-zinc-200'
             }`}
           >
-            {/* Layout Presets (PowerPoint / Report / Compact / Auto) */}
+            {/* Layout Presets */}
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-2">
                 Layout Preset
@@ -222,9 +282,85 @@ export function ExportModal() {
               </div>
             </div>
 
+            {/* PowerPoint 16:9 Slide Fit Mode (Paginated Deck vs Single Slide) */}
+            {options.preset === 'slide-16-9' && (
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-1.5">
+                  16:9 Slide Fitting
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ['paginate', 'Multi-Slide Deck'],
+                      ['single', 'Fit All on 1 Slide'],
+                    ] as [SlideFitMode, string][]
+                  ).map(([mode, label]) => {
+                    const active = options.slideFit === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          setPageIdx(0);
+                          setOptions((o) => ({ ...o, slideFit: mode }));
+                        }}
+                        className={`py-1.5 px-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                          active
+                            ? isDark
+                              ? 'border-indigo-400 bg-indigo-500/20 text-indigo-200'
+                              : 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                            : isDark
+                              ? 'border-[#252D3C] text-zinc-300 hover:bg-white/[0.04]'
+                              : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Bar Labels */}
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-1.5">
+                Timeline Bar Labels
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    ['inside', 'Inside Only'],
+                    ['auto', 'Full'],
+                    ['none', 'Hidden'],
+                  ] as [BarLabelMode, string][]
+                ).map(([mode, label]) => {
+                  const active = options.barLabels === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setOptions((o) => ({ ...o, barLabels: mode }))}
+                      className={`py-1.5 px-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                        active
+                          ? isDark
+                            ? 'border-indigo-400 bg-indigo-500/20 text-indigo-200'
+                            : 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                          : isDark
+                            ? 'border-[#252D3C] text-zinc-300 hover:bg-white/[0.04]'
+                            : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Format */}
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-1.5">
                 Format
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -261,7 +397,7 @@ export function ExportModal() {
             {/* PNG Scale */}
             {options.format === 'png' && (
               <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-1.5">
                   Resolution Scale
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -292,7 +428,7 @@ export function ExportModal() {
 
             {/* Background */}
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-1.5">
                 Background
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -327,6 +463,30 @@ export function ExportModal() {
 
             {/* Toggles */}
             <div className="space-y-2 pt-2 border-t border-current/10">
+              {hasCustomColumns && (
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span>Include metadata columns</span>
+                  <input
+                    type="checkbox"
+                    checked={options.includeColumns}
+                    onChange={(e) =>
+                      setOptions((o) => ({ ...o, includeColumns: e.target.checked }))
+                    }
+                    className="accent-indigo-600 w-3.5 h-3.5 cursor-pointer"
+                  />
+                </label>
+              )}
+              <label className="flex items-center justify-between text-xs cursor-pointer">
+                <span>Sharp corners (90°)</span>
+                <input
+                  type="checkbox"
+                  checked={options.sharpCorners}
+                  onChange={(e) =>
+                    setOptions((o) => ({ ...o, sharpCorners: e.target.checked }))
+                  }
+                  className="accent-indigo-600 w-3.5 h-3.5 cursor-pointer"
+                />
+              </label>
               <label className="flex items-center justify-between text-xs cursor-pointer">
                 <span>Tight date margins</span>
                 <input
@@ -391,7 +551,7 @@ export function ExportModal() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleDownload()}
+                onClick={() => void handleDownload(false)}
                 className={`w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                   isDark
                     ? 'bg-indigo-500 hover:bg-indigo-400 text-white'
@@ -402,11 +562,31 @@ export function ExportModal() {
                 <span>
                   {busy
                     ? 'Rendering…'
-                    : options.format === 'svg'
-                      ? 'Download .svg'
-                      : `Download .png (${options.scale}x)`}
+                    : pages.length > 1
+                      ? options.format === 'svg'
+                        ? `Download All ${pages.length} Slides (.svg)`
+                        : `Download All ${pages.length} Slides (.png ${options.scale}x)`
+                      : options.format === 'svg'
+                        ? 'Download .svg'
+                        : `Download .png (${options.scale}x)`}
                 </span>
               </button>
+
+              {pages.length > 1 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleDownload(true)}
+                  className={`w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                    isDark
+                      ? 'border-[#252D3C] hover:bg-white/[0.06] text-zinc-200'
+                      : 'border-zinc-200 hover:bg-zinc-100 text-zinc-700'
+                  }`}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Slide {pageIdx + 1} Only</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -425,7 +605,11 @@ export function ExportModal() {
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Copy SVG for PowerPoint / Figma</span>
+                    <span>
+                      {pages.length > 1
+                        ? `Copy Slide ${pageIdx + 1} SVG for PowerPoint`
+                        : 'Copy SVG for PowerPoint / Figma'}
+                    </span>
                   </>
                 )}
               </button>

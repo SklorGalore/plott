@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { getSvgDimensions, renderStandaloneSvg } from '@/core/renderSvg';
+import {
+  getSvgDimensions,
+  renderExportPages,
+  renderStandaloneSvg,
+} from '@/core/renderSvg';
 import { createDefaultProject, PROJECT_TEMPLATES } from '@/core/templates';
 
 describe('renderStandaloneSvg', () => {
@@ -61,19 +65,55 @@ describe('renderStandaloneSvg', () => {
     expect(svg).not.toContain('Milestone</text>');
   });
 
-  it('fits PowerPoint 16:9 and Report presets tightly to their target slide/page widths', () => {
-    const project = createDefaultProject();
-    const autoDims = getSvgDimensions(renderStandaloneSvg(project, { preset: 'auto' }));
-    const slideDims = getSvgDimensions(
-      renderStandaloneSvg(project, { preset: 'slide-16-9', compactRows: true }),
-    );
-    const reportDims = getSvgDimensions(
-      renderStandaloneSvg(project, { preset: 'report', compactRows: true }),
-    );
+  it('fits PowerPoint 16:9 (paginated deck & single-slide) and Report presets cleanly on the 40-outage schedule', () => {
+    const bigTpl = PROJECT_TEMPLATES.find((t) => t.id === 'grid-outages-40')!;
+    const project = bigTpl.create();
 
-    expect(slideDims.width).toBeLessThanOrEqual(1650);
-    expect(slideDims.height).toBeLessThan(autoDims.height);
+    // Paginated 16:9 deck -> multiple exact 1600 x 900 slides with badges
+    const deckPages = renderExportPages(project, {
+      preset: 'slide-16-9',
+      slideFit: 'paginate',
+      barLabels: 'inside',
+      compactRows: true,
+    });
+    expect(deckPages.length).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < deckPages.length; i++) {
+      const dims = getSvgDimensions(deckPages[i]);
+      expect(dims.width).toBe(1600);
+      expect(dims.height).toBe(900);
+      expect(deckPages[i]).toContain(`Slide ${i + 1} / ${deckPages.length}`);
+      // PowerPoint 16:9 defaults to sharp 90° corners
+      expect(deckPages[i]).toContain('rx="0"');
+      expect(deckPages[i]).not.toContain('rx="14"');
+      expect(deckPages[i]).not.toContain('rx="10"');
+    }
+
+    // Explicitly turning sharpCorners off restores rounded corners
+    const roundedSlide = renderStandaloneSvg(project, {
+      preset: 'slide-16-9',
+      sharpCorners: false,
+    });
+    expect(roundedSlide).toContain('rx="14"');
+    expect(roundedSlide).toContain('rx="10"');
+
+    // Single-slide 16:9 overview -> 1 exact 1600 x 900 slide containing all groups
+    const singlePages = renderExportPages(project, {
+      preset: 'slide-16-9',
+      slideFit: 'single',
+      barLabels: 'inside',
+      compactRows: true,
+    });
+    expect(singlePages).toHaveLength(1);
+    const singleDims = getSvgDimensions(singlePages[0]);
+    expect(singleDims.width).toBe(1600);
+    expect(singleDims.height).toBe(900);
+    expect(singlePages[0]).toContain('North 500kV Bulk Corridor');
+    expect(singlePages[0]).toContain('Condition Repairs &amp; Small Projects');
+
+    // Report preset -> tight ~1120px page width
+    const reportDims = getSvgDimensions(
+      renderStandaloneSvg(project, { preset: 'report', barLabels: 'inside', compactRows: true }),
+    );
     expect(reportDims.width).toBeLessThanOrEqual(1160);
-    expect(reportDims.width).toBeLessThan(slideDims.width);
   });
 });
