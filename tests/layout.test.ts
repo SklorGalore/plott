@@ -74,7 +74,7 @@ describe('computeChartLayout', () => {
     expect(layout.dependencyEdges[0].arrowPath).toContain('Z');
   });
 
-  it('adjusts row height for compact density and hides weekends in month/quarter zoom', () => {
+  it('adjusts row height for compact and dense density and hides weekends in month/quarter zoom', () => {
     const compactMonth: GanttProject = {
       ...fixtureProject,
       settings: {
@@ -86,6 +86,18 @@ describe('computeChartLayout', () => {
     const layout = computeChartLayout(compactMonth, { todayOverride: '2026-04-15' });
     expect(layout.rowHeight).toBe(34);
     expect(layout.weekendBands).toHaveLength(0);
+
+    const denseProject: GanttProject = {
+      ...fixtureProject,
+      settings: {
+        ...fixtureProject.settings,
+        density: 'dense',
+      },
+    };
+    const denseLayout = computeChartLayout(denseProject, { todayOverride: '2026-04-15' });
+    expect(denseLayout.rowHeight).toBe(22);
+    expect(denseLayout.rowGeometries[1].barHeight).toBe(14);
+    expect(denseLayout.rowGeometries[3].milestoneSize).toBe(9);
   });
 
   it('extends endDay and axis ticks to fill minTimelineWidth on wide viewports', () => {

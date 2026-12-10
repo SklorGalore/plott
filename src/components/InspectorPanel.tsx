@@ -222,6 +222,7 @@ export function InspectorPanel() {
                 <label className={labelCls}>Start Date</label>
                 <input
                   type="date"
+                  style={{ colorScheme: isDark ? 'dark' : 'light' }}
                   value={selectedItem.start}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -239,6 +240,7 @@ export function InspectorPanel() {
                 <label className={labelCls}>End Date</label>
                 <input
                   type="date"
+                  style={{ colorScheme: isDark ? 'dark' : 'light' }}
                   value={selectedItem.end}
                   min={selectedItem.start}
                   onChange={(e) => {
@@ -272,6 +274,7 @@ export function InspectorPanel() {
             <label className={labelCls}>Target Date</label>
             <input
               type="date"
+              style={{ colorScheme: isDark ? 'dark' : 'light' }}
               value={selectedItem.date}
               onChange={(e) => {
                 const val = e.target.value;

@@ -501,6 +501,7 @@ export function FilterColorBar({
                   <input
                     type="date"
                     aria-label="View start date"
+                    style={{ colorScheme: isDark ? 'dark' : 'light' }}
                     value={filter.dateRange?.start ?? ''}
                     onChange={(e) =>
                       applyViewDateRange(
@@ -522,6 +523,7 @@ export function FilterColorBar({
                   <input
                     type="date"
                     aria-label="View end date"
+                    style={{ colorScheme: isDark ? 'dark' : 'light' }}
                     value={filter.dateRange?.end ?? ''}
                     min={filter.dateRange?.start ?? undefined}
                     onChange={(e) =>

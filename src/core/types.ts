@@ -1,7 +1,7 @@
 export type ZoomLevel = 'day' | 'week' | 'month' | 'quarter' | 'year' | 'decade';
 export type ThemeMode = 'light' | 'dark';
 export type PaletteId = 'editorial' | 'nordic' | 'monochrome' | 'studio';
-export type Density = 'comfortable' | 'compact';
+export type Density = 'comfortable' | 'compact' | 'dense';
 
 export type ColorToken =
   | 'indigo'
@@ -213,6 +213,7 @@ export interface ExportOptions {
   background: 'card' | 'transparent';
   includeHeader: boolean;
   includeLegend: boolean;
+  includeOverlap: boolean;
   useActiveFilter: boolean;
   tightBounds: boolean;
   compactRows: boolean;
@@ -235,6 +236,7 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   background: 'card',
   includeHeader: true,
   includeLegend: true,
+  includeOverlap: true,
   useActiveFilter: true,
   tightBounds: false,
   compactRows: false,

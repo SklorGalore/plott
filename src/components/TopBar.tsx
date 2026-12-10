@@ -358,8 +358,8 @@ export function TopBar({ onScrollToToday }: TopBarProps) {
                 <div className="text-[11px] font-semibold uppercase tracking-wider opacity-55 mb-2">
                   Row Density
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(['comfortable', 'compact'] as Density[]).map((d) => {
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['comfortable', 'compact', 'dense'] as Density[]).map((d) => {
                     const active = settings.density === d;
                     return (
                       <button

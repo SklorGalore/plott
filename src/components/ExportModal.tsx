@@ -529,7 +529,8 @@ export function ExportModal() {
                       : 'bg-white border-zinc-200 text-zinc-600'
                   }`}
                 >
-                  {totalRows.toLocaleString()} {totalRows === 1 ? 'row' : 'rows'} · Offline single file
+                  {totalRows.toLocaleString()} {totalRows === 1 ? 'row' : 'rows'} ·{' '}
+                  {options.includeOverlap ? 'Gantt + Overlap · ' : ''}Offline single file
                 </div>
               )}
 
@@ -625,9 +626,40 @@ export function ExportModal() {
                 )}
 
                 {isHtml && (
-                  <p className="mt-2 text-[11px] opacity-65 leading-snug">
-                    Self-contained browser file — recipients can pan, zoom, filter, sort, and inspect items without installing Plott.
-                  </p>
+                  <div className="mt-2 space-y-2">
+                    <p className="text-[11px] opacity-65 leading-snug">
+                      Self-contained browser file — recipients can pan, zoom, filter, sort, and inspect items without installing Plott.
+                    </p>
+                    <label
+                      className={`flex items-start justify-between gap-2.5 px-2.5 py-2 rounded-lg border cursor-pointer transition-colors ${
+                        options.includeOverlap
+                          ? isDark
+                            ? 'border-indigo-400/50 bg-indigo-500/12 text-indigo-100'
+                            : 'border-indigo-300 bg-indigo-50/70 text-indigo-950'
+                          : isDark
+                            ? 'border-[#252D3C] bg-[#0B0E14] text-zinc-300 hover:bg-white/[0.03]'
+                            : 'border-zinc-200 bg-zinc-50/70 text-zinc-700 hover:bg-zinc-100/70'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold leading-tight">
+                          Include Overlap view
+                        </div>
+                        <div className="text-[10.5px] opacity-65 mt-0.5 leading-snug">
+                          Adds Gantt / Split / Overlap view switcher with live concurrency counts
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        aria-label="Include overlap view in HTML export"
+                        checked={options.includeOverlap}
+                        onChange={(e) =>
+                          setOptions((o) => ({ ...o, includeOverlap: e.target.checked }))
+                        }
+                        className="accent-indigo-600 w-3.5 h-3.5 mt-0.5 shrink-0 cursor-pointer"
+                      />
+                    </label>
+                  </div>
                 )}
               </div>
 
@@ -738,6 +770,7 @@ export function ExportModal() {
                         <input
                           type="date"
                           aria-label="Export start date"
+                          style={{ colorScheme: isDark ? 'dark' : 'light' }}
                           value={options.customStartDate}
                           onChange={(e) => {
                             setPageIdx(0);
@@ -757,6 +790,7 @@ export function ExportModal() {
                         <input
                           type="date"
                           aria-label="Export end date"
+                          style={{ colorScheme: isDark ? 'dark' : 'light' }}
                           value={options.customEndDate}
                           min={options.customStartDate || undefined}
                           onChange={(e) => {

@@ -96,6 +96,7 @@ export const TaskSidebar = memo(function TaskSidebar({
   const { settings } = project;
   const theme = THEME_TOKENS[settings.theme];
   const isDark = settings.theme === 'dark';
+  const isDense = layout.rowHeight <= 24;
   const visibleColumns = settings.visibleColumns ?? [];
   const isFiltered = hasActiveFilter(filter);
   const isReorderLocked = isFiltered || sort !== null;
@@ -373,14 +374,24 @@ export const TaskSidebar = memo(function TaskSidebar({
                       {row.resolvedIcon ? (
                         isGroup ? (
                           <span
-                            className="mr-2 shrink-0 w-5 h-5 rounded-md flex items-center justify-center"
+                            className={`mr-1.5 shrink-0 flex items-center justify-center ${
+                              isDense ? 'w-4 h-4 rounded' : 'w-5 h-5 rounded-md'
+                            }`}
                             style={{ backgroundColor: swatch.softBg, color: swatch.bar }}
                           >
-                            <CharmIcon icon={row.resolvedIcon} size={12} color={swatch.bar} />
+                            <CharmIcon
+                              icon={row.resolvedIcon}
+                              size={isDense ? 10 : 12}
+                              color={swatch.bar}
+                            />
                           </span>
                         ) : (
                           <span className="mr-1.5 shrink-0 flex items-center justify-center w-3.5">
-                            <CharmIcon icon={row.resolvedIcon} size={12} color={swatch.bar} />
+                            <CharmIcon
+                              icon={row.resolvedIcon}
+                              size={isDense ? 10 : 12}
+                              color={swatch.bar}
+                            />
                           </span>
                         )
                       ) : (
@@ -429,14 +440,20 @@ export const TaskSidebar = memo(function TaskSidebar({
                           />
                         ) : (
                           <span
-                            className={`block truncate ${
-                              isGroup
-                                ? 'text-[12.5px] font-semibold'
-                                : isMilestone
-                                  ? 'text-xs font-medium'
+                            className={`block truncate leading-tight ${
+                              isDense
+                                ? isGroup
+                                  ? 'text-[11px] font-semibold'
                                   : row.depth >= 2
-                                    ? 'text-xs font-normal'
-                                    : 'text-xs font-medium'
+                                    ? 'text-[11px] font-normal'
+                                    : 'text-[11px] font-medium'
+                                : isGroup
+                                  ? 'text-[12.5px] font-semibold'
+                                  : isMilestone
+                                    ? 'text-xs font-medium'
+                                    : row.depth >= 2
+                                      ? 'text-xs font-normal'
+                                      : 'text-xs font-medium'
                             }`}
                             style={{
                               color:
@@ -480,24 +497,28 @@ export const TaskSidebar = memo(function TaskSidebar({
                           {val ? (
                             isColorDriver ? (
                               <span
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold truncate max-w-full tabular-nums"
+                                className={`inline-flex items-center gap-1 rounded-full font-semibold truncate max-w-full tabular-nums ${
+                                  isDense ? 'px-1.5 py-0 text-[9.5px] leading-4' : 'px-1.5 py-0.5 text-[10.5px]'
+                                }`}
                                 style={{
                                   backgroundColor: swatch.softBg,
                                   color: swatch.softText,
                                 }}
                               >
                                 {valIcon && (
-                                  <CharmIcon icon={valIcon} size={10} color={swatch.softText} />
+                                  <CharmIcon icon={valIcon} size={isDense ? 9 : 10} color={swatch.softText} />
                                 )}
                                 <span className="truncate">{val}</span>
                               </span>
                             ) : (
                               <span
-                                className="inline-flex items-center gap-1 text-[11px] truncate tabular-nums max-w-full"
+                                className={`inline-flex items-center gap-1 truncate tabular-nums max-w-full ${
+                                  isDense ? 'text-[10px]' : 'text-[11px]'
+                                }`}
                                 style={{ color: theme.textSecondary }}
                               >
                                 {valIcon && (
-                                  <CharmIcon icon={valIcon} size={10} color={theme.textSecondary} />
+                                  <CharmIcon icon={valIcon} size={isDense ? 9 : 10} color={theme.textSecondary} />
                                 )}
                                 <span className="truncate">{val}</span>
                               </span>
@@ -529,7 +550,9 @@ export const TaskSidebar = memo(function TaskSidebar({
                     {/* Hover row actions overlay (only mounted for the active hovered row!) */}
                     {isHovered && (
                       <div
-                        className="flex items-center gap-0.5 absolute right-1.5 top-1/2 -translate-y-1/2 px-1 py-0.5 rounded-md border shadow-xs"
+                        className={`flex items-center gap-0.5 absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md border shadow-xs ${
+                          isDense ? 'px-0.5 py-0' : 'px-1 py-0.5'
+                        }`}
                         style={{
                           backgroundColor: isSelected
                             ? theme.rowSelectedBg

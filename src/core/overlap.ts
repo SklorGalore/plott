@@ -912,7 +912,8 @@ export function renderOverlapSvg(
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif">`,
   );
-  parts.push(`<rect x="0" y="0" width="${width}" height="${height}" rx="12" fill="${theme.cardBg}" stroke="${theme.cardBorder}" />`);
+  parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${theme.cardBg}" />`);
+  parts.push(`<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="12" fill="none" stroke="${theme.cardBorder}" />`);
 
   // Header title & KPIs
   parts.push(

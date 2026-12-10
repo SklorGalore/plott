@@ -17,6 +17,10 @@ import {
   type DependencyEdge,
   type RowGeometry,
 } from '@/core/layout';
+import {
+  buildPivotTargetFromTick,
+  type PeriodPivotTarget,
+} from '@/core/pivot';
 import { getSwatch, THEME_TOKENS } from '@/core/themes';
 import { wouldCreateCycleWithMap } from '@/core/tree';
 import { useGanttStore } from '@/store/useGanttStore';
@@ -35,6 +39,8 @@ interface TimelineCanvasProps {
   hoverStore: HoverStore;
   scrollStore: VerticalScrollStore;
   hScrollStore?: HorizontalScrollStore;
+  pivotTarget?: PeriodPivotTarget | null;
+  onPivotPeriod?: (target: PeriodPivotTarget) => void;
 }
 
 const ROW_OVERSCAN = 8;
@@ -121,6 +127,8 @@ export const TimelineCanvas = memo(function TimelineCanvas({
   hoverStore,
   scrollStore,
   hScrollStore,
+  pivotTarget,
+  onPivotPeriod,
 }: TimelineCanvasProps) {
   const { project, itemMap, selectedId, selectItem, updateItem, addDependency } = useGanttStore();
   const hoveredId = useHoverId(hoverStore);
@@ -750,7 +758,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
         onPointerDown={(e) => {
           if (e.button === 0 || e.button === 1) startCanvasPan(e, false);
         }}
-        title="Drag or scroll wheel here to pan timeline"
+        title="Drag or scroll wheel to pan · Right-click any period to pivot items"
         className={`shrink-0 overflow-hidden border-b ${isPanning ? 'cursor-grabbing' : 'cursor-grab'}`}
         style={{
           height: layout.headerHeight,
@@ -772,12 +780,41 @@ export const TimelineCanvas = memo(function TimelineCanvas({
             style={{ position: 'absolute', left: svgOffsetX, top: 0 }}
             className="block"
           >
-            {/* Top Tier (Month / Year / Decade) */}
+            {/* Top Tier (Month / Year / Decade) — right-click to pivot */}
             {visibleTopTicks.map((tick) => {
               const x = (tick.startDay - layout.startDay) * layout.dayWidth;
               const w = (tick.endDay - tick.startDay) * layout.dayWidth;
+              const isPivoted =
+                pivotTarget &&
+                pivotTarget.startDay === tick.startDay &&
+                pivotTarget.endDay === tick.endDay;
               return (
-                <g key={`top-${tick.startDay}`}>
+                <g
+                  key={`top-${tick.startDay}`}
+                  data-axis-tier="top"
+                  data-axis-label={tick.label}
+                  onContextMenu={(e) => {
+                    if (!onPivotPeriod) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onPivotPeriod(buildPivotTargetFromTick(tick, 'top', settings.zoom));
+                  }}
+                >
+                  <rect
+                    x={x}
+                    y={0}
+                    width={Math.max(1, w)}
+                    height={layout.topHeaderHeight}
+                    fill={
+                      isPivoted
+                        ? isDark
+                          ? 'rgba(129, 140, 248, 0.22)'
+                          : 'rgba(79, 70, 229, 0.12)'
+                        : 'transparent'
+                    }
+                  >
+                    <title>{`Right-click to pivot ${tick.label}`}</title>
+                  </rect>
                   {tick.startDay > layout.startDay && (
                     <line
                       x1={x}
@@ -786,16 +823,17 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                       y2={layout.topHeaderHeight}
                       stroke={theme.divider}
                       strokeWidth={1}
+                      className="pointer-events-none"
                     />
                   )}
                   {w >= 38 && (
                     <text
                       x={x + 10}
                       y={17}
-                      fill={theme.textSecondary}
+                      fill={isPivoted ? theme.dependencyLineActive : theme.textSecondary}
                       fontSize={11.5}
                       fontWeight={600}
-                      className="tabular-nums"
+                      className="tabular-nums pointer-events-none"
                     >
                       {tick.label}
                     </text>
@@ -811,15 +849,45 @@ export const TimelineCanvas = memo(function TimelineCanvas({
               y2={layout.topHeaderHeight}
               stroke={theme.gridLine}
               strokeWidth={1}
+              className="pointer-events-none"
             />
 
-            {/* Bottom Tier (Day / Week / Month / Quarter / Year / 5Y) */}
+            {/* Bottom Tier (Day / Week / Month / Quarter / Year / 5Y) — right-click to pivot */}
             {visibleBottomTicks.map((tick) => {
               const x = (tick.startDay - layout.startDay) * layout.dayWidth;
               const w = (tick.endDay - tick.startDay) * layout.dayWidth;
               const cx = x + w / 2;
+              const isPivoted =
+                pivotTarget &&
+                pivotTarget.startDay === tick.startDay &&
+                pivotTarget.endDay === tick.endDay;
               return (
-                <g key={`bot-${tick.startDay}`}>
+                <g
+                  key={`bot-${tick.startDay}`}
+                  data-axis-tier="bottom"
+                  data-axis-label={tick.label}
+                  onContextMenu={(e) => {
+                    if (!onPivotPeriod) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onPivotPeriod(buildPivotTargetFromTick(tick, 'bottom', settings.zoom));
+                  }}
+                >
+                  <rect
+                    x={x}
+                    y={layout.topHeaderHeight}
+                    width={Math.max(1, w)}
+                    height={layout.headerHeight - layout.topHeaderHeight}
+                    fill={
+                      isPivoted
+                        ? isDark
+                          ? 'rgba(129, 140, 248, 0.22)'
+                          : 'rgba(79, 70, 229, 0.12)'
+                        : 'transparent'
+                    }
+                  >
+                    <title>{`Right-click to pivot ${tick.label}`}</title>
+                  </rect>
                   {tick.startDay > layout.startDay && (
                     <line
                       x1={x}
@@ -828,6 +896,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                       y2={layout.headerHeight}
                       stroke={theme.gridLine}
                       strokeWidth={1}
+                      className="pointer-events-none"
                     />
                   )}
                   {w >= 16 &&
@@ -837,9 +906,10 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                           x={cx}
                           y={layout.topHeaderHeight + 12}
                           textAnchor="middle"
-                          fill={theme.textMuted}
+                          fill={isPivoted ? theme.dependencyLineActive : theme.textMuted}
                           fontSize={9.5}
                           fontWeight={500}
+                          className="pointer-events-none"
                         >
                           {tick.subLabel}
                         </text>
@@ -847,10 +917,10 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                           x={cx}
                           y={layout.topHeaderHeight + 24}
                           textAnchor="middle"
-                          fill={theme.textSecondary}
+                          fill={isPivoted ? theme.dependencyLineActive : theme.textSecondary}
                           fontSize={10.5}
                           fontWeight={600}
-                          className="tabular-nums"
+                          className="tabular-nums pointer-events-none"
                         >
                           {tick.label}
                         </text>
@@ -860,10 +930,10 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                         x={cx}
                         y={layout.topHeaderHeight + 19}
                         textAnchor="middle"
-                        fill={theme.textMuted}
+                        fill={isPivoted ? theme.dependencyLineActive : theme.textMuted}
                         fontSize={10.5}
-                        fontWeight={500}
-                        className="tabular-nums"
+                        fontWeight={isPivoted ? 650 : 500}
+                        className="tabular-nums pointer-events-none"
                       >
                         {tick.label}
                       </text>
@@ -1021,6 +1091,25 @@ export const TimelineCanvas = memo(function TimelineCanvas({
               />
             ))}
 
+            {/* Highlighted vertical band for active right-clicked Period Pivot */}
+            {pivotTarget &&
+              pivotTarget.endDay > visMinDay &&
+              pivotTarget.startDay < visMaxDay && (
+                <rect
+                  x={(pivotTarget.startDay - layout.startDay) * layout.dayWidth}
+                  y={svgOffsetY}
+                  width={Math.max(
+                    2,
+                    (pivotTarget.endDay - pivotTarget.startDay) * layout.dayWidth,
+                  )}
+                  height={svgH}
+                  fill={isDark ? 'rgba(129, 140, 248, 0.12)' : 'rgba(79, 70, 229, 0.08)'}
+                  stroke={isDark ? 'rgba(129, 140, 248, 0.35)' : 'rgba(79, 70, 229, 0.28)'}
+                  strokeWidth={1}
+                  className="pointer-events-none"
+                />
+              )}
+
             {/* Vertical grid lines (visible horizontal window only) */}
             {visibleGridLines.map((gl, idx) => (
               <line
@@ -1155,7 +1244,10 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                   }
                 }
 
-                const rx = geom.row.depth >= 2 ? 5 : 6;
+                const isDense = layout.rowHeight <= 24;
+                const rx = geom.barHeight <= 14 ? 3.5 : geom.row.depth >= 2 ? 5 : 6;
+                const barFontSize = isDense ? 10.5 : 11.5;
+                const barTextBaselineOffset = isDense ? 3.5 : 4;
                 const progressPct = Math.max(0, Math.min(100, geom.row.computedProgress ?? 0));
                 const progressW = settings.showProgress ? (bw * progressPct) / 100 : 0;
                 const visibleBx = Math.max(0, bx);
@@ -1280,9 +1372,9 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                         )}
                         <text
                           x={labelX}
-                          y={geom.centerY + 4}
+                          y={geom.centerY + barTextBaselineOffset}
                           fill={swatch.textOnBar}
-                          fontSize={11.5}
+                          fontSize={barFontSize}
                           fontWeight={550}
                           className="pointer-events-none"
                         >
@@ -1293,7 +1385,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                             x={bx + bw + 12}
                             y={geom.centerY + 3.5}
                             fill={theme.textMuted}
-                            fontSize={11}
+                            fontSize={isDense ? 10 : 11}
                             fontWeight={450}
                             className="pointer-events-none"
                           >
@@ -1306,17 +1398,17 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                         {geom.row.resolvedIcon && bw >= 24 && (
                           <SvgCharm
                             icon={geom.row.resolvedIcon}
-                            x={bx + bw / 2 - 6}
-                            y={geom.centerY - 6}
-                            size={12}
+                            x={bx + bw / 2 - (isDense ? 5 : 6)}
+                            y={geom.centerY - (isDense ? 5 : 6)}
+                            size={isDense ? 10 : 12}
                             color={swatch.textOnBar}
                           />
                         )}
                         <text
                           x={labelX}
-                          y={geom.centerY + 4}
+                          y={geom.centerY + barTextBaselineOffset}
                           fill={theme.textPrimary}
-                          fontSize={11.5}
+                          fontSize={barFontSize}
                           fontWeight={500}
                           className="pointer-events-none"
                         >

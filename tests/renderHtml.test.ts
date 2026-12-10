@@ -120,4 +120,41 @@ describe('renderStandaloneHtml (interactive read-only Gantt viewer)', () => {
     expect(Number(scrubber.getAttribute('aria-valuenow'))).toBeLessThan(afterPan);
     dom.window.close();
   });
+
+  it('optionally includes interactive Gantt / Split / Overlap view in standalone HTML export', () => {
+    const project = createDefaultProject();
+
+    // When includeOverlap is false, view switcher stays hidden
+    const ganttOnlyHtml = renderStandaloneHtml(project, { includeOverlap: false });
+    const domOff = new JSDOM(ganttOnlyHtml, { runScripts: 'dangerously', pretendToBeVisual: true });
+    expect(domOff.window.document.getElementById('pg-view-seg')!.classList.contains('hidden')).toBe(true);
+    domOff.window.close();
+
+    // When includeOverlap is true, Split and Overlap views work interactively
+    const withOverlapHtml = renderStandaloneHtml(project, { includeOverlap: true });
+    const dom = new JSDOM(withOverlapHtml, { runScripts: 'dangerously', pretendToBeVisual: true });
+    const doc = dom.window.document;
+
+    const viewSeg = doc.getElementById('pg-view-seg')!;
+    expect(viewSeg.classList.contains('hidden')).toBe(false);
+
+    // Switch to Split view -> overlap strip becomes visible with SVG
+    (viewSeg.querySelector('button[data-view="split"]') as HTMLButtonElement).click();
+    expect(doc.getElementById('pg-ov-strip')!.classList.contains('hidden')).toBe(false);
+    expect(doc.querySelector('#pg-ov-strip-spacer svg')).toBeTruthy();
+
+    // Switch to full Overlap view -> KPIs, chart SVG, and overlapping events list render
+    (viewSeg.querySelector('button[data-view="overlap"]') as HTMLButtonElement).click();
+    expect(doc.getElementById('pg-ov-view')!.classList.contains('hidden')).toBe(false);
+    expect(doc.getElementById('pg-ov-kpis')!.textContent).toContain('Peak:');
+    expect(doc.querySelector('#pg-ov-spacer svg')).toBeTruthy();
+
+    // Clicking an overlapping event opens the read-only inspector
+    const firstEvBtn = doc.querySelector('#pg-ov-side-list button[data-ov-ev]') as HTMLButtonElement;
+    expect(firstEvBtn).toBeTruthy();
+    firstEvBtn.click();
+    expect(doc.getElementById('pg-inspector')!.classList.contains('hidden')).toBe(false);
+
+    dom.window.close();
+  });
 });

@@ -424,22 +424,29 @@ export function computeChartLayout(
       ? 46
       : topHeaderHeight + bottomHeaderHeight;
   const rowHeight =
-    options.rowHeightOverride ?? (effectiveDensity === 'compact' ? 34 : 42);
+    options.rowHeightOverride ??
+    (effectiveDensity === 'dense' ? 22 : effectiveDensity === 'compact' ? 34 : 42);
   const barHeight = options.rowHeightOverride
     ? Math.max(8, Math.min(24, Math.round(rowHeight * 0.6)))
-    : effectiveDensity === 'compact'
-      ? 19
-      : 24;
+    : effectiveDensity === 'dense'
+      ? 14
+      : effectiveDensity === 'compact'
+        ? 19
+        : 24;
   const subtaskBarHeight = options.rowHeightOverride
     ? Math.max(7, Math.min(19, Math.round(rowHeight * 0.48)))
-    : effectiveDensity === 'compact'
-      ? 15
-      : 19;
+    : effectiveDensity === 'dense'
+      ? 11
+      : effectiveDensity === 'compact'
+        ? 15
+        : 19;
   const milestoneSize = options.rowHeightOverride
     ? Math.max(8, Math.min(14, Math.round(rowHeight * 0.38)))
-    : effectiveDensity === 'compact'
-      ? 12
-      : 14;
+    : effectiveDensity === 'dense'
+      ? 9
+      : effectiveDensity === 'compact'
+        ? 12
+        : 14;
 
   const timelineWidth = Math.max(240, Math.ceil(totalDays * dayWidth));
   const bodyHeight = Math.max(

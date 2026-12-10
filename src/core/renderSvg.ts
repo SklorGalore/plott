@@ -902,7 +902,12 @@ export function planExportPages(
   const isTightPreset = Boolean(presetInfo.targetWidth);
   const useTightBounds = options.tightBounds || isTightPreset;
   const densityOverride =
-    layoutOptions.densityOverride ?? (options.compactRows ? 'compact' : 'comfortable');
+    layoutOptions.densityOverride ??
+    (options.compactRows
+      ? 'compact'
+      : project.settings.density === 'dense'
+        ? 'dense'
+        : 'comfortable');
   const effectiveBarLabels: BarLabelMode =
     partialOptions.barLabels ?? presetInfo.defaultBarLabels;
   const continuousRowHeightOverride =

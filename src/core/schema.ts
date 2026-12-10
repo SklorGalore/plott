@@ -67,7 +67,7 @@ const settingsSchema = z
     theme: z.enum(['light', 'dark']).optional(),
     palette: z.enum(['editorial', 'nordic', 'monochrome', 'studio']).optional(),
     zoom: z.enum(['day', 'week', 'month', 'quarter', 'year', 'decade']).optional(),
-    density: z.enum(['comfortable', 'compact']).optional(),
+    density: z.enum(['comfortable', 'compact', 'dense']).optional(),
     showWeekends: z.boolean().optional(),
     showToday: z.boolean().optional(),
     showProgress: z.boolean().optional(),

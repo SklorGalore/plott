@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Image as ImageIcon,
   Layers,
   Target,
 } from 'lucide-react';
@@ -27,7 +28,7 @@ import {
   formatShortDateWithYear,
   type AxisTick,
 } from '@/core/dates';
-import { downloadTextFile } from '@/core/export';
+import { downloadSvgAsPng, downloadTextFile } from '@/core/export';
 import type { ChartLayout } from '@/core/layout';
 import {
   computeYAxisTicks,
@@ -186,6 +187,7 @@ export const OverlapTimelineView = memo(function OverlapTimelineView({
   const [hoveredBucketIdx, setHoveredBucketIdx] = useState<number | null>(null);
   const [hoverPos, setHoverPos] = useState<{ x: number; y: number } | null>(null);
   const [showAllPeriodEvents, setShowAllPeriodEvents] = useState(false);
+  const [pngBusy, setPngBusy] = useState(false);
 
   const pendingScrollLeftRef = useRef(0);
   const scrollLeftRafRef = useRef<number | null>(null);
@@ -570,26 +572,59 @@ export const OverlapTimelineView = memo(function OverlapTimelineView({
     settings.theme,
   ]);
 
-  const handleDownloadSvg = () => {
-    const svg = renderOverlapSvg(project, analysis, {
+  const buildOverlapSvg = useCallback(
+    () =>
+      renderOverlapSvg(project, analysis, {
+        metric,
+        chartStyle,
+        stacked,
+        threshold,
+        themeTokens: theme,
+        getBarColor: (c) => getSwatch(settings.palette, c, settings.theme).bar,
+        primaryBarColor: primarySwatch.bar,
+        alertBarColor: alertSwatch.bar,
+        todayXRatio:
+          layout.todayX !== null && layout.timelineWidth > 0
+            ? layout.todayX / layout.timelineWidth
+            : null,
+      }),
+    [
+      project,
+      analysis,
       metric,
       chartStyle,
       stacked,
       threshold,
-      themeTokens: theme,
-      getBarColor: (c) => getSwatch(settings.palette, c, settings.theme).bar,
-      primaryBarColor: primarySwatch.bar,
-      alertBarColor: alertSwatch.bar,
-      todayXRatio:
-        layout.todayX !== null && layout.timelineWidth > 0
-          ? layout.todayX / layout.timelineWidth
-          : null,
-    });
+      theme,
+      settings.palette,
+      settings.theme,
+      primarySwatch.bar,
+      alertSwatch.bar,
+      layout.todayX,
+      layout.timelineWidth,
+    ],
+  );
+
+  const handleDownloadSvg = () => {
     downloadTextFile(
-      svg,
+      buildOverlapSvg(),
       `${slugifyTitle(project.title)}-overlap.svg`,
       'image/svg+xml;charset=utf-8',
     );
+  };
+
+  const handleDownloadPng = async () => {
+    if (pngBusy) return;
+    setPngBusy(true);
+    try {
+      await downloadSvgAsPng(
+        buildOverlapSvg(),
+        `${slugifyTitle(project.title)}-overlap@2x.png`,
+        2,
+      );
+    } finally {
+      setPngBusy(false);
+    }
   };
 
   const btnCls = isDark
@@ -1110,17 +1145,32 @@ export const OverlapTimelineView = memo(function OverlapTimelineView({
               />
             </div>
 
-            {/* Export Overlap Chart SVG */}
-            <button
-              type="button"
-              onClick={handleDownloadSvg}
-              title="Download overlap chart as SVG"
-              aria-label="Download overlap SVG"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${btnCls}`}
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">SVG</span>
-            </button>
+            {/* Export Overlap Chart SVG & PNG */}
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleDownloadSvg}
+                title="Download overlap chart as SVG"
+                aria-label="Download overlap SVG"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${btnCls}`}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>SVG</span>
+              </button>
+              <button
+                type="button"
+                disabled={pngBusy}
+                onClick={() => void handleDownloadPng()}
+                title="Download overlap chart as high-res PNG (2x)"
+                aria-label="Download overlap PNG"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium transition-colors ${
+                  pngBusy ? 'opacity-50 cursor-wait' : `${btnCls} cursor-pointer`
+                }`}
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>{pngBusy ? '…' : 'PNG'}</span>
+              </button>
+            </div>
           </div>
         </div>
 

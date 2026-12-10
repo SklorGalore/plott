@@ -46,6 +46,15 @@ export function downloadTextFile(
   triggerDownload(blob, filename);
 }
 
+export async function downloadSvgAsPng(
+  svgString: string,
+  filename: string,
+  scale = 2,
+): Promise<void> {
+  const blob = await rasterizeSvgToPngBlob(svgString, scale);
+  triggerDownload(blob, filename);
+}
+
 async function rasterizeSvgToPngBlob(svgString: string, scale = 2): Promise<Blob> {
   const { width, height } = getSvgDimensions(svgString);
   if (exceedsPngCanvasLimit(width, height, scale)) {

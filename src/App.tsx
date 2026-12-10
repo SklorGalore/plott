@@ -6,12 +6,14 @@ import { FilterColorBar } from '@/components/FilterColorBar';
 import { InspectorPanel } from '@/components/InspectorPanel';
 import { OverlapStrip } from '@/components/OverlapStrip';
 import { OverlapTimelineView } from '@/components/OverlapTimelineView';
+import { PeriodPivotDrawer } from '@/components/PeriodPivotDrawer';
 import { TaskSidebar } from '@/components/TaskSidebar';
 import { TimelineCanvas } from '@/components/TimelineCanvas';
 import { TopBar } from '@/components/TopBar';
 import { preloadIconsForProject } from '@/core/icons';
 import { computeChartLayout } from '@/core/layout';
 import { computeOverlapAnalysis } from '@/core/overlap';
+import type { PeriodPivotTarget } from '@/core/pivot';
 import { THEME_TOKENS } from '@/core/themes';
 import { GanttProvider, useGanttStore } from '@/store/useGanttStore';
 import {
@@ -41,6 +43,7 @@ function Workspace() {
   const [timelineViewportWidth, setTimelineViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? Math.max(960, window.innerWidth - 310) : 1200,
   );
+  const [pivotTarget, setPivotTarget] = useState<PeriodPivotTarget | null>(null);
 
   // Defer rapid search query typing so input stays responsive on 4,000+ entries
   const deferredQuery = useDeferredValue(filter.query);
@@ -86,6 +89,11 @@ function Workspace() {
   ]);
 
   const theme = THEME_TOKENS[project.settings.theme];
+
+  // Sync root color-scheme so native controls (date picker icons, popups, scrollbars) match theme
+  useEffect(() => {
+    document.documentElement.style.colorScheme = project.settings.theme;
+  }, [project.settings.theme]);
 
   // Preload any non-curated Lucide icons referenced in the project
   useEffect(() => {
@@ -204,6 +212,7 @@ function Workspace() {
 
       if (e.key === 'Escape') {
         if (drawer !== 'none') setDrawer('none');
+        else if (pivotTarget) setPivotTarget(null);
         else if (selectedId) selectItem(null);
         return;
       }
@@ -216,7 +225,7 @@ function Workspace() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawer, selectedId, undo, redo, setDrawer, selectItem, deleteItem]);
+  }, [drawer, pivotTarget, selectedId, undo, redo, setDrawer, selectItem, deleteItem]);
 
   // Sidebar drag splitter
   const startSidebarResize = (e: React.PointerEvent) => {
@@ -238,8 +247,13 @@ function Workspace() {
 
   return (
     <div
+      data-theme={project.settings.theme}
       className="h-screen w-screen flex flex-col overflow-hidden"
-      style={{ backgroundColor: theme.canvasBg, color: theme.textPrimary }}
+      style={{
+        backgroundColor: theme.canvasBg,
+        color: theme.textPrimary,
+        colorScheme: project.settings.theme,
+      }}
     >
       <TopBar onScrollToToday={scrollToToday} />
       {storageWarning && (
@@ -287,6 +301,8 @@ function Workspace() {
                 hoverStore={hoverStore}
                 scrollStore={scrollStore}
                 hScrollStore={viewMode === 'split' ? hScrollStore : undefined}
+                pivotTarget={pivotTarget}
+                onPivotPeriod={setPivotTarget}
               />
             </div>
 
@@ -302,7 +318,14 @@ function Workspace() {
           </div>
         )}
 
-        <InspectorPanel />
+        {pivotTarget ? (
+          <PeriodPivotDrawer
+            target={pivotTarget}
+            onChangeTarget={setPivotTarget}
+          />
+        ) : (
+          <InspectorPanel />
+        )}
       </main>
 
       <CodeDrawer />

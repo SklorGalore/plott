@@ -20,6 +20,33 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  /* High-contrast native date picker icons in light & dark modes */
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.72;
+    transition: opacity 120ms ease;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  [data-theme="dark"] input[type="date"] {
+    color-scheme: dark;
+  }
+
+  [data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator {
+    opacity: 0.92;
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+  }
 }
 
 /* Subtle custom scrollbars */
