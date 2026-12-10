@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { renderStandaloneSvg } from '@/core/renderSvg';
+import { createDefaultProject } from '@/core/templates';
+
+describe('renderStandaloneSvg', () => {
+  it('produces valid standalone SVG containing header, bars, milestones, and legend', () => {
+    const project = createDefaultProject();
+    const svg = renderStandaloneSvg(project, {
+      background: 'card',
+      includeHeader: true,
+      includeLegend: true,
+    });
+
+    expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
+    expect(svg.endsWith('</svg>')).toBe(true);
+    expect(svg).toContain(project.title);
+    expect(svg).toContain('WORKSTREAM / TASK');
+    expect(svg).toContain('Milestone');
+    expect(svg).toContain('TODAY');
+  });
+
+  it('supports dark mode and transparent background without outer card rect', () => {
+    const project = createDefaultProject();
+    project.settings.theme = 'dark';
+    project.settings.palette = 'nordic';
+
+    const svg = renderStandaloneSvg(project, {
+      background: 'transparent',
+      includeHeader: false,
+      includeLegend: false,
+    });
+
+    expect(svg).not.toContain('rx="14"');
+    expect(svg).toContain('#0F1218'); // dark theme surface
+    expect(svg).not.toContain('Milestone</text>');
+  });
+});

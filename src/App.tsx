@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CodeDrawer } from '@/components/CodeDrawer';
+import { ExportModal } from '@/components/ExportModal';
+import { InspectorPanel } from '@/components/InspectorPanel';
+import { TaskSidebar } from '@/components/TaskSidebar';
+import { TimelineCanvas } from '@/components/TimelineCanvas';
+import { TopBar } from '@/components/TopBar';
+import { computeChartLayout } from '@/core/layout';
+import { THEME_TOKENS } from '@/core/themes';
+import { GanttProvider, useGanttStore } from '@/store/useGanttStore';
+
+function Workspace() {
+  const { project, selectedId, drawer, selectItem, setDrawer, deleteItem, undo, redo } =
+    useGanttStore();
+
+  const layout = useMemo(() => computeChartLayout(project), [project]);
+  const theme = THEME_TOKENS[project.settings.theme];
+
+  const [sidebarWidth, setSidebarWidth] = useState(310);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const sidebarScrollRef = useRef<HTMLDivElement>(null);
+  const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const syncingScrollRef = useRef<'none' | 'sidebar' | 'timeline'>('none');
+
+  // Synchronized vertical scroll between sidebar and timeline
+  const handleSidebarScroll = useCallback(() => {
+    if (syncingScrollRef.current === 'timeline') return;
+    syncingScrollRef.current = 'sidebar';
+    if (sidebarScrollRef.current && timelineScrollRef.current) {
+      timelineScrollRef.current.scrollTop = sidebarScrollRef.current.scrollTop;
+    }
+    requestAnimationFrame(() => {
+      syncingScrollRef.current = 'none';
+    });
+  }, []);
+
+  const handleTimelineScroll = useCallback(() => {
+    if (syncingScrollRef.current === 'sidebar') return;
+    syncingScrollRef.current = 'timeline';
+    if (sidebarScrollRef.current && timelineScrollRef.current) {
+      sidebarScrollRef.current.scrollTop = timelineScrollRef.current.scrollTop;
+    }
+    requestAnimationFrame(() => {
+      syncingScrollRef.current = 'none';
+    });
+  }, []);
+
+  // Scroll to Today smoothly
+  const scrollToToday = useCallback(() => {
+    const el = timelineScrollRef.current;
+    if (!el || layout.todayX === null) return;
+    const targetLeft = Math.max(0, layout.todayX - el.clientWidth * 0.35);
+    el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  }, [layout.todayX]);
+
+  // Center near Today on first mount
+  const didInitialScrollRef = useRef(false);
+  useEffect(() => {
+    if (didInitialScrollRef.current) return;
+    const el = timelineScrollRef.current;
+    if (el && layout.todayX !== null) {
+      didInitialScrollRef.current = true;
+      el.scrollLeft = Math.max(0, layout.todayX - el.clientWidth * 0.3);
+    }
+  }, [layout.todayX]);
+
+  // Global keyboard shortcuts (Undo/Redo, Escape, Delete)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        if (isTyping) return;
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (drawer !== 'none') setDrawer('none');
+        else if (selectedId) selectItem(null);
+        return;
+      }
+
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !isTyping && selectedId) {
+        e.preventDefault();
+        deleteItem(selectedId);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawer, selectedId, undo, redo, setDrawer, selectItem, deleteItem]);
+
+  // Sidebar drag splitter
+  const startSidebarResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarWidth;
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(220, Math.min(480, startW + (ev.clientX - startX)));
+      setSidebarWidth(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return (
+    <div
+      className="h-screen w-screen flex flex-col overflow-hidden"
+      style={{ backgroundColor: theme.canvasBg, color: theme.textPrimary }}
+    >
+      <TopBar onScrollToToday={scrollToToday} />
+
+      <main className="flex-1 min-h-0 flex overflow-hidden relative">
+        <TaskSidebar
+          layout={layout}
+          width={sidebarWidth}
+          scrollRef={sidebarScrollRef}
+          onScroll={handleSidebarScroll}
+          hoveredId={hoveredId}
+          onHoverId={setHoveredId}
+        />
+
+        {/* Resizable splitter handle */}
+        <div
+          onPointerDown={startSidebarResize}
+          title="Drag to resize sidebar"
+          className="w-1 -ml-0.5 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-500/60 transition-colors z-10 shrink-0"
+        />
+
+        <TimelineCanvas
+          layout={layout}
+          scrollRef={timelineScrollRef}
+          onScroll={handleTimelineScroll}
+          hoveredId={hoveredId}
+          onHoverId={setHoveredId}
+        />
+
+        <InspectorPanel />
+      </main>
+
+      <CodeDrawer />
+      <ExportModal />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <GanttProvider>
+      <Workspace />
+    </GanttProvider>
+  );
+}
