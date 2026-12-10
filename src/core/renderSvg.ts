@@ -30,6 +30,7 @@ import {
 export interface ExportPresetInfo {
   id: ExportPreset;
   label: string;
+  shortSpec: string;
   description: string;
   targetWidth?: number;
   targetHeight?: number;
@@ -38,23 +39,34 @@ export interface ExportPresetInfo {
   defaultCompact: boolean;
   defaultSharpCorners: boolean;
   defaultBarLabels: BarLabelMode;
+  defaultBackground: 'card' | 'transparent';
+  defaultIncludeHeader: boolean;
+  defaultIncludeLegend: boolean;
+  defaultIncludeColumns: boolean;
+  compactRowHeight?: number;
 }
 
 export const EXPORT_PRESETS: Record<ExportPreset, ExportPresetInfo> = {
   auto: {
     id: 'auto',
-    label: 'Auto',
-    description: 'Matches current editor zoom',
+    label: 'Full Scale',
+    shortSpec: 'Editor zoom · Wide',
+    description: 'Native editor zoom for Figma & print',
     defaultPadding: 28,
     defaultTight: false,
     defaultCompact: false,
     defaultSharpCorners: false,
     defaultBarLabels: 'auto',
+    defaultBackground: 'card',
+    defaultIncludeHeader: true,
+    defaultIncludeLegend: true,
+    defaultIncludeColumns: true,
   },
   'slide-16-9': {
     id: 'slide-16-9',
     label: 'PowerPoint 16:9',
-    description: 'Exact 1600 × 900 widescreen slide(s)',
+    shortSpec: '1600 × 900 · Slides',
+    description: 'Widescreen deck with sharp corners',
     targetWidth: 1600,
     targetHeight: 900,
     defaultPadding: 18,
@@ -62,28 +74,43 @@ export const EXPORT_PRESETS: Record<ExportPreset, ExportPresetInfo> = {
     defaultCompact: true,
     defaultSharpCorners: true,
     defaultBarLabels: 'inside',
+    defaultBackground: 'card',
+    defaultIncludeHeader: true,
+    defaultIncludeLegend: true,
+    defaultIncludeColumns: true,
   },
   report: {
     id: 'report',
     label: 'Report / Doc',
-    description: 'Tight ~1120px page-width fit',
+    shortSpec: '1120 px · Document',
+    description: 'Page-width card, airy rows & full labels',
     targetWidth: 1120,
-    defaultPadding: 14,
+    defaultPadding: 24,
     defaultTight: true,
-    defaultCompact: true,
+    defaultCompact: false,
     defaultSharpCorners: false,
-    defaultBarLabels: 'inside',
+    defaultBarLabels: 'auto',
+    defaultBackground: 'card',
+    defaultIncludeHeader: true,
+    defaultIncludeLegend: true,
+    defaultIncludeColumns: true,
   },
   compact: {
     id: 'compact',
-    label: 'Compact Banner',
-    description: 'Tight ~1280px for docs & Notion',
-    targetWidth: 1280,
-    defaultPadding: 16,
+    label: 'Compact Embed',
+    shortSpec: '960 px · Chromeless',
+    description: 'Dense transparent strip, no header/legend',
+    targetWidth: 960,
+    defaultPadding: 6,
     defaultTight: true,
     defaultCompact: true,
     defaultSharpCorners: false,
     defaultBarLabels: 'inside',
+    defaultBackground: 'transparent',
+    defaultIncludeHeader: false,
+    defaultIncludeLegend: false,
+    defaultIncludeColumns: false,
+    compactRowHeight: 26,
   },
 };
 
@@ -861,14 +888,27 @@ export function planExportPages(
     EXPORT_PRESETS.auto;
   const options: ExportOptions = {
     ...DEFAULT_EXPORT_OPTIONS,
+    padding: presetInfo.defaultPadding,
+    tightBounds: presetInfo.defaultTight,
+    compactRows: presetInfo.defaultCompact,
     sharpCorners: presetInfo.defaultSharpCorners,
+    barLabels: presetInfo.defaultBarLabels,
+    background: presetInfo.defaultBackground,
+    includeHeader: presetInfo.defaultIncludeHeader,
+    includeLegend: presetInfo.defaultIncludeLegend,
+    includeColumns: presetInfo.defaultIncludeColumns,
     ...partialOptions,
   };
   const isTightPreset = Boolean(presetInfo.targetWidth);
   const useTightBounds = options.tightBounds || isTightPreset;
-  const densityOverride = options.compactRows ? 'compact' : layoutOptions.densityOverride;
+  const densityOverride =
+    layoutOptions.densityOverride ?? (options.compactRows ? 'compact' : 'comfortable');
   const effectiveBarLabels: BarLabelMode =
     partialOptions.barLabels ?? presetInfo.defaultBarLabels;
+  const continuousRowHeightOverride =
+    !presetInfo.targetHeight && options.compactRows && presetInfo.compactRowHeight
+      ? presetInfo.compactRowHeight
+      : undefined;
 
   const { settings } = project;
   const pad =
@@ -918,6 +958,7 @@ export function planExportPages(
     metadataFields,
     tightBounds: useTightBounds,
     densityOverride,
+    rowHeightOverride: continuousRowHeightOverride,
     barLabelMode: effectiveBarLabels,
   });
 
@@ -945,10 +986,10 @@ export function planExportPages(
     });
 
     const overflowPx = hasExplicitEndClip ? 0 : measureRightOverflow(pass1Layout);
-    if (overflowPx > 8 && targetTimelineW - overflowPx >= 260) {
+    if (overflowPx > 0 && targetTimelineW - overflowPx - 2 >= 260) {
       fittedDayWidth = Math.max(
         0.02,
-        Math.min(48, (targetTimelineW - overflowPx) / spanDays),
+        Math.min(48, (targetTimelineW - overflowPx - 2) / spanDays),
       );
       fittedAxisZoom = pickBestTickZoom(fittedDayWidth);
     } else {
@@ -1062,10 +1103,7 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
         dayWidthOverride: fittedDayWidth,
         axisZoomOverride: fittedAxisZoom,
       });
-      const effW = Math.max(
-        targetTimelineW ?? pageLayout.timelineWidth,
-        pageLayout.timelineWidth + (hasExplicitEndClip ? 0 : measureRightOverflow(pageLayout)),
-      );
+      const effW = targetTimelineW ?? pageLayout.timelineWidth;
       return renderSinglePageSvg(
         project,
         options,
@@ -1101,10 +1139,7 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
       dayWidthOverride: fittedDayWidth,
       axisZoomOverride: fittedAxisZoom,
     });
-    const effW = Math.max(
-      targetTimelineW ?? singleLayout.timelineWidth,
-      singleLayout.timelineWidth + (hasExplicitEndClip ? 0 : measureRightOverflow(singleLayout)),
-    );
+    const effW = targetTimelineW ?? singleLayout.timelineWidth;
     return renderSinglePageSvg(
       project,
       options,
@@ -1127,7 +1162,9 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
     );
   }
 
-  // Single-page continuous layout (Auto, Report, Compact Banner)
+  // Single-page continuous layout (Full Scale, Report / Doc, Compact Embed)
+  const continuousRowHeightOverride =
+    options.compactRows && presetInfo.compactRowHeight ? presetInfo.compactRowHeight : undefined;
   const finalLayout = computeChartLayout(project, {
     ...layoutOptions,
     boundsOverride: sharedBounds,
@@ -1135,6 +1172,7 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
     skipFilterAndSort: true,
     tightBounds: useTightBounds,
     densityOverride,
+    rowHeightOverride: continuousRowHeightOverride,
     barLabelMode: effectiveBarLabels,
     dayWidthOverride: presetInfo.targetWidth ? fittedDayWidth : layoutOptions.dayWidthOverride,
     axisZoomOverride: presetInfo.targetWidth ? fittedAxisZoom : layoutOptions.axisZoomOverride,
@@ -1144,6 +1182,8 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
   const effW = targetTimelineW
     ? Math.max(targetTimelineW, finalLayout.timelineWidth + overflow)
     : finalLayout.timelineWidth + overflow;
+
+  const isTightChrome = isTightPreset && options.compactRows;
 
   return renderSinglePageSvg(
     project,
@@ -1155,7 +1195,7 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
     visibleColumns,
     effW,
     pad,
-    isTightPreset,
+    isTightChrome,
     {
       pageIndex: 0,
       pageCount: 1,

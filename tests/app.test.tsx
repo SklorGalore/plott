@@ -89,9 +89,23 @@ describe('App UI integration', () => {
     expect(screen.getByText('Export Chart')).toBeTruthy();
     expect(screen.getByText('PowerPoint 16:9')).toBeTruthy();
     expect(screen.getByText('Report / Doc')).toBeTruthy();
+    expect(screen.getByText('Compact Embed')).toBeTruthy();
+    expect(screen.getByText('Full Scale')).toBeTruthy();
+
     fireEvent.click(screen.getByRole('button', { name: /Report \/ Doc/i }));
     expect(screen.getByAltText(/Preview of Q3 Platform Delivery/i)).toBeTruthy();
+
+    // Collapsible Customize section reveals style overrides & preset reset
+    fireEvent.click(screen.getByRole('button', { name: /Customize/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Transparent' }));
+    expect(screen.getByText('Modified')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Reset to Report \/ Doc/i }));
+    expect(screen.queryByText('Modified')).toBeNull();
+
+    // Switching to HTML hides static SVG layout presets and shows interactive viewer preview
     fireEvent.click(screen.getByRole('button', { name: /^HTML$/i }));
+    expect(screen.queryByText('Layout Preset')).toBeNull();
+    expect(screen.getByText('Interactive · Read-only')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Download Interactive Gantt \(\.html\)/i })).toBeTruthy();
   });
 });

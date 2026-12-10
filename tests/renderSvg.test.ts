@@ -116,4 +116,39 @@ describe('renderStandaloneSvg', () => {
     );
     expect(reportDims.width).toBeLessThanOrEqual(1160);
   });
+
+  it('differentiates all four export presets (PowerPoint 16:9, Report / Doc, Compact Embed, Full Scale)', () => {
+    const outageTpl = PROJECT_TEMPLATES.find((t) => t.id === 'grid-outages')!;
+    const project = outageTpl.create();
+
+    const slideSvg = renderStandaloneSvg(project, { preset: 'slide-16-9' });
+    const reportSvg = renderStandaloneSvg(project, { preset: 'report' });
+    const compactSvg = renderStandaloneSvg(project, { preset: 'compact' });
+    const fullSvg = renderStandaloneSvg(project, { preset: 'auto' });
+
+    const slideDims = getSvgDimensions(slideSvg);
+    const reportDims = getSvgDimensions(reportSvg);
+    const compactDims = getSvgDimensions(compactSvg);
+    const fullDims = getSvgDimensions(fullSvg);
+
+    // Distinct dimensions & vertical density
+    expect(slideDims).toEqual({ width: 1600, height: 900 });
+    expect(reportDims.width).toBeLessThanOrEqual(1180);
+    expect(compactDims.width).toBeLessThanOrEqual(980);
+    expect(compactDims.height).toBeLessThan(reportDims.height); // 26px ultra-dense chromeless vs airy 42px report
+    expect(fullDims.width).toBeGreaterThan(compactDims.width);
+
+    // Distinct visual framing & chrome
+    expect(slideSvg).toContain('rx="0"');
+    expect(slideSvg).toContain(`${project.title}</text>`);
+    expect(reportSvg).toContain('rx="14"');
+    expect(reportSvg).toContain(`${project.title}</text>`);
+    expect(reportSvg).toContain('VOLTAGE'); // metadata columns kept in report
+
+    // Compact Embed is chromeless: transparent (no outer rx="14" card), no title text, no legend, no metadata columns
+    expect(compactSvg).not.toContain('rx="14"');
+    expect(compactSvg).not.toContain(`${project.title}</text>`);
+    expect(compactSvg).not.toContain('Milestone</text>');
+    expect(compactSvg).not.toContain('VOLTAGE');
+  });
 });
