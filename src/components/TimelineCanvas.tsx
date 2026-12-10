@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { SvgCharm } from '@/components/CharmIcon';
 import {
   addDays,
   diffDays,
   formatDateRange,
   formatShortDate,
+  type AxisTick,
 } from '@/core/dates';
 import {
   computeDependencyEdge,
@@ -14,15 +15,76 @@ import {
   type RowGeometry,
 } from '@/core/layout';
 import { getSwatch, THEME_TOKENS } from '@/core/themes';
-import { wouldCreateCycle } from '@/core/tree';
+import { wouldCreateCycleWithMap } from '@/core/tree';
 import { useGanttStore } from '@/store/useGanttStore';
+import {
+  useHoverId,
+  useVerticalScrollTop,
+  type HoverStore,
+  type VerticalScrollStore,
+} from '@/store/useHoverStore';
 
 interface TimelineCanvasProps {
   layout: ChartLayout;
   scrollRef: RefObject<HTMLDivElement | null>;
   onScroll: () => void;
-  hoveredId: string | null;
-  onHoverId: (id: string | null) => void;
+  hoverStore: HoverStore;
+  scrollStore: VerticalScrollStore;
+}
+
+const ROW_OVERSCAN = 8;
+const X_OVERSCAN_PX = 360;
+
+function sliceTicksByDayRange(
+  ticks: AxisTick[],
+  minDay: number,
+  maxDay: number,
+): AxisTick[] {
+  const n = ticks.length;
+  if (n === 0) return [];
+  // Lower bound: first tick with endDay > minDay
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ticks[mid].endDay <= minDay) lo = mid + 1;
+    else hi = mid;
+  }
+  const start = lo;
+  // Upper bound: first tick with startDay >= maxDay
+  hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ticks[mid].startDay < maxDay) lo = mid + 1;
+    else hi = mid;
+  }
+  return ticks.slice(start, lo);
+}
+
+function sliceSortedByX<T>(
+  items: T[],
+  getStart: (t: T) => number,
+  getEnd: (t: T) => number,
+  minX: number,
+  maxX: number,
+): T[] {
+  const n = items.length;
+  if (n === 0) return [];
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (getEnd(items[mid]) < minX) lo = mid + 1;
+    else hi = mid;
+  }
+  const start = lo;
+  hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (getStart(items[mid]) <= maxX) lo = mid + 1;
+    else hi = mid;
+  }
+  return items.slice(start, lo);
 }
 
 type DragMode = 'move-task' | 'resize-start' | 'resize-end' | 'move-milestone';
@@ -47,20 +109,60 @@ interface LinkSession {
   targetId: string | null;
 }
 
-export function TimelineCanvas({
+export const TimelineCanvas = memo(function TimelineCanvas({
   layout,
   scrollRef,
   onScroll,
-  hoveredId,
-  onHoverId,
+  hoverStore,
+  scrollStore,
 }: TimelineCanvasProps) {
-  const { project, selectedId, selectItem, updateItem, addDependency } = useGanttStore();
+  const { project, itemMap, selectedId, selectItem, updateItem, addDependency } = useGanttStore();
+  const hoveredId = useHoverId(hoverStore);
+  const scrollTop = useVerticalScrollTop(scrollStore);
+
   const { settings } = project;
   const theme = THEME_TOKENS[settings.theme];
   const isDark = settings.theme === 'dark';
 
   const headerScrollRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+
+  const [viewport, setViewport] = useState({ width: 1200, height: 800 });
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const pendingScrollLeftRef = useRef(0);
+  const scrollLeftRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth || 1200;
+      const h = el.clientHeight || 800;
+      setViewport((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+      if (el.scrollLeft !== pendingScrollLeftRef.current) {
+        pendingScrollLeftRef.current = el.scrollLeft;
+        setScrollLeft(el.scrollLeft);
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(measure);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [scrollRef]);
+
+  useEffect(
+    () => () => {
+      if (scrollLeftRafRef.current !== null) {
+        cancelAnimationFrame(scrollLeftRafRef.current);
+      }
+    },
+    [],
+  );
+
   const [drag, setDrag] = useState<DragSession | null>(null);
   const dragRef = useRef<DragSession | null>(null);
   dragRef.current = drag;
@@ -70,11 +172,107 @@ export function TimelineCanvas({
   linkRef.current = linkSession;
 
   const handleBodyScroll = () => {
-    if (scrollRef.current && headerScrollRef.current) {
-      headerScrollRef.current.scrollLeft = scrollRef.current.scrollLeft;
+    const el = scrollRef.current;
+    if (el) {
+      const nextLeft = el.scrollLeft;
+      if (headerScrollRef.current) {
+        headerScrollRef.current.scrollLeft = nextLeft;
+      }
+      pendingScrollLeftRef.current = nextLeft;
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        if (scrollLeftRafRef.current === null) {
+          scrollLeftRafRef.current = window.requestAnimationFrame(() => {
+            scrollLeftRafRef.current = null;
+            setScrollLeft(pendingScrollLeftRef.current);
+          });
+        }
+      } else {
+        setScrollLeft(nextLeft);
+      }
     }
     onScroll();
   };
+
+  // Compute 2D virtual viewport window (keeps <svg> tiny even on 50-year / 4,000+ row charts)
+  const clampedScrollTop = Math.min(
+    scrollTop,
+    Math.max(0, layout.bodyHeight - viewport.height),
+  );
+  const clampedScrollLeft = Math.min(
+    scrollLeft,
+    Math.max(0, layout.timelineWidth - viewport.width),
+  );
+
+  const startRow = Math.max(
+    0,
+    Math.floor(clampedScrollTop / layout.rowHeight) - ROW_OVERSCAN,
+  );
+  const endRow = Math.min(
+    layout.rowGeometries.length,
+    Math.ceil((clampedScrollTop + viewport.height) / layout.rowHeight) + ROW_OVERSCAN,
+  );
+
+  const svgOffsetX = Math.max(0, Math.floor(clampedScrollLeft - X_OVERSCAN_PX));
+  const svgW = Math.max(
+    1,
+    Math.min(layout.timelineWidth - svgOffsetX, Math.ceil(viewport.width + X_OVERSCAN_PX * 2)),
+  );
+  const svgOffsetY =
+    layout.rowGeometries.length > 0 ? Math.max(0, startRow * layout.rowHeight) : 0;
+  const rawSvgH =
+    layout.rowGeometries.length > 0
+      ? Math.max(layout.rowHeight, (endRow - startRow) * layout.rowHeight)
+      : Math.min(layout.bodyHeight, viewport.height);
+  const svgH = Math.max(1, Math.min(layout.bodyHeight - svgOffsetY, rawSvgH));
+
+  const svgOffsetRef = useRef({ x: svgOffsetX, y: svgOffsetY });
+  svgOffsetRef.current = { x: svgOffsetX, y: svgOffsetY };
+
+  const visMinX = svgOffsetX;
+  const visMaxX = svgOffsetX + svgW;
+  const visMinY = svgOffsetY;
+  const visMaxY = svgOffsetY + svgH;
+  const visMinDay = layout.startDay + visMinX / layout.dayWidth;
+  const visMaxDay = layout.startDay + visMaxX / layout.dayWidth;
+
+  const visibleGeometries = useMemo(
+    () => layout.rowGeometries.slice(startRow, endRow),
+    [layout.rowGeometries, startRow, endRow],
+  );
+
+  const visibleTopTicks = useMemo(
+    () => sliceTicksByDayRange(layout.topTicks, visMinDay, visMaxDay),
+    [layout.topTicks, visMinDay, visMaxDay],
+  );
+
+  const visibleBottomTicks = useMemo(
+    () => sliceTicksByDayRange(layout.bottomTicks, visMinDay, visMaxDay),
+    [layout.bottomTicks, visMinDay, visMaxDay],
+  );
+
+  const visibleWeekendBands = useMemo(
+    () =>
+      sliceSortedByX(
+        layout.weekendBands,
+        (b) => b.x,
+        (b) => b.x + b.width,
+        visMinX,
+        visMaxX,
+      ),
+    [layout.weekendBands, visMinX, visMaxX],
+  );
+
+  const visibleGridLines = useMemo(
+    () => sliceSortedByX(layout.gridLines, (g) => g.x, (g) => g.x, visMinX, visMaxX),
+    [layout.gridLines, visMinX, visMaxX],
+  );
+
+  // Memoize geometry lookup once per layout change (not per pointermove!)
+  const geomById = useMemo(() => {
+    const map = new Map<string, RowGeometry>();
+    for (const g of layout.rowGeometries) map.set(g.row.id, g);
+    return map;
+  }, [layout.rowGeometries]);
 
   // Dragging bars / resizing / moving milestones
   useEffect(() => {
@@ -151,7 +349,10 @@ export function TimelineCanvas({
     const toSvgCoords = (clientX: number, clientY: number) => {
       const rect = svgRef.current?.getBoundingClientRect();
       if (!rect) return { x: 0, y: 0 };
-      return { x: clientX - rect.left, y: clientY - rect.top };
+      return {
+        x: clientX - rect.left + svgOffsetRef.current.x,
+        y: clientY - rect.top + svgOffsetRef.current.y,
+      };
     };
 
     const handlePointerMove = (e: PointerEvent) => {
@@ -159,7 +360,7 @@ export function TimelineCanvas({
       if (!current) return;
       const pt = toSvgCoords(e.clientX, e.clientY);
 
-      // Find hovered row under pointer Y that is a valid non-cyclic target
+      // Find hovered row under pointer Y that is a valid non-cyclic target (O(V+E) using cached itemMap)
       let targetId: string | null = null;
       const rowIdx = Math.floor(pt.y / layout.rowHeight);
       const geom = layout.rowGeometries[rowIdx];
@@ -167,7 +368,7 @@ export function TimelineCanvas({
         geom &&
         geom.row.item.type !== 'group' &&
         geom.row.id !== current.fromId &&
-        !wouldCreateCycle(project.items, current.fromId, geom.row.id)
+        !wouldCreateCycleWithMap(itemMap, current.fromId, geom.row.id)
       ) {
         targetId = geom.row.id;
       }
@@ -195,7 +396,7 @@ export function TimelineCanvas({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [linkSession !== null, layout.rowHeight, layout.rowGeometries, project.items, addDependency, selectItem]);
+  }, [linkSession !== null, layout.rowHeight, layout.rowGeometries, itemMap, addDependency, selectItem]);
 
   const startDrag = (
     e: React.PointerEvent,
@@ -247,13 +448,31 @@ export function TimelineCanvas({
     });
   };
 
-  // Recompute dependency edges dynamically while a bar/milestone is being dragged
+  // Cull dependency edges to the 2D viewport first, then recompute only dragged edges live
+  const visibleEdges = useMemo<DependencyEdge[]>(() => {
+    if (!settings.showDependencies || layout.dependencyEdges.length === 0) return [];
+    const pad = 48;
+    const minX = visMinX - pad;
+    const maxX = visMaxX + pad;
+    const minY = visMinY - pad;
+    const maxY = visMaxY + pad;
+
+    const result: DependencyEdge[] = [];
+    for (const edge of layout.dependencyEdges) {
+      const eMinY = edge.startY < edge.endY ? edge.startY : edge.endY;
+      const eMaxY = edge.startY > edge.endY ? edge.startY : edge.endY;
+      if (eMaxY < minY || eMinY > maxY) continue;
+      const eMinX = edge.startX < edge.endX ? edge.startX : edge.endX;
+      const eMaxX = edge.startX > edge.endX ? edge.startX : edge.endX;
+      if (eMaxX < minX || eMinX > maxX) continue;
+      result.push(edge);
+    }
+    return result;
+  }, [settings.showDependencies, layout.dependencyEdges, visMinX, visMaxX, visMinY, visMaxY]);
+
   const liveEdges = useMemo<DependencyEdge[]>(() => {
     if (!settings.showDependencies) return [];
-    if (!drag || drag.deltaDays === 0) return layout.dependencyEdges;
-
-    const geomById = new Map<string, RowGeometry>();
-    for (const g of layout.rowGeometries) geomById.set(g.row.id, g);
+    if (!drag || drag.deltaDays === 0) return visibleEdges;
 
     const getDeltaFor = (id: string): { offsetX: number; widthDelta: number } => {
       if (drag.itemId !== id) return { offsetX: 0, widthDelta: 0 };
@@ -268,7 +487,7 @@ export function TimelineCanvas({
     };
 
     const result: DependencyEdge[] = [];
-    for (const edge of layout.dependencyEdges) {
+    for (const edge of visibleEdges) {
       if (edge.fromId !== drag.itemId && edge.toId !== drag.itemId) {
         result.push(edge);
         continue;
@@ -289,7 +508,7 @@ export function TimelineCanvas({
       if (recomputed) result.push(recomputed);
     }
     return result;
-  }, [settings.showDependencies, drag, layout.dependencyEdges, layout.rowGeometries, layout.dayWidth]);
+  }, [settings.showDependencies, drag, visibleEdges, geomById, layout.dayWidth]);
 
   // Compute live preview tooltip text when dragging
   let dragTooltip: string | null = null;
@@ -319,7 +538,7 @@ export function TimelineCanvas({
       className="flex-1 flex flex-col min-w-0 overflow-hidden select-none relative"
       style={{ backgroundColor: theme.cardBg }}
     >
-      {/* Sticky Time Axis Header */}
+      {/* Sticky Time Axis Header (horizontally virtualized via viewport-sized SVG) */}
       <div
         ref={headerScrollRef}
         className="shrink-0 overflow-hidden border-b"
@@ -329,638 +548,678 @@ export function TimelineCanvas({
           borderColor: theme.divider,
         }}
       >
-        <svg
-          width={layout.timelineWidth}
-          height={layout.headerHeight}
-          className="block"
+        <div
+          style={{
+            width: layout.timelineWidth,
+            height: layout.headerHeight,
+            position: 'relative',
+          }}
         >
-          {/* Top Tier (Month / Year) */}
-          {layout.topTicks.map((tick, idx) => {
-            const x = (tick.startDay - layout.startDay) * layout.dayWidth;
-            const w = (tick.endDay - tick.startDay) * layout.dayWidth;
-            return (
-              <g key={`top-${idx}`}>
-                {idx > 0 && (
-                  <line
-                    x1={x}
-                    y1={0}
-                    x2={x}
-                    y2={layout.topHeaderHeight}
-                    stroke={theme.divider}
-                    strokeWidth={1}
-                  />
-                )}
-                {w >= 38 && (
-                  <text
-                    x={x + 10}
-                    y={17}
-                    fill={theme.textSecondary}
-                    fontSize={11.5}
-                    fontWeight={600}
-                    className="tabular-nums"
-                  >
-                    {tick.label}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-
-          <line
-            x1={0}
-            y1={layout.topHeaderHeight}
-            x2={layout.timelineWidth}
-            y2={layout.topHeaderHeight}
-            stroke={theme.gridLine}
-            strokeWidth={1}
-          />
-
-          {/* Bottom Tier (Day / Week / Month / Quarter) */}
-          {layout.bottomTicks.map((tick, idx) => {
-            const x = (tick.startDay - layout.startDay) * layout.dayWidth;
-            const w = (tick.endDay - tick.startDay) * layout.dayWidth;
-            const cx = x + w / 2;
-            return (
-              <g key={`bot-${idx}`}>
-                {idx > 0 && (
-                  <line
-                    x1={x}
-                    y1={layout.topHeaderHeight}
-                    x2={x}
-                    y2={layout.headerHeight}
-                    stroke={theme.gridLine}
-                    strokeWidth={1}
-                  />
-                )}
-                {w >= 16 &&
-                  (tick.subLabel ? (
-                    <>
-                      <text
-                        x={cx}
-                        y={layout.topHeaderHeight + 12}
-                        textAnchor="middle"
-                        fill={theme.textMuted}
-                        fontSize={9.5}
-                        fontWeight={500}
-                      >
-                        {tick.subLabel}
-                      </text>
-                      <text
-                        x={cx}
-                        y={layout.topHeaderHeight + 24}
-                        textAnchor="middle"
-                        fill={theme.textSecondary}
-                        fontSize={10.5}
-                        fontWeight={600}
-                        className="tabular-nums"
-                      >
-                        {tick.label}
-                      </text>
-                    </>
-                  ) : (
+          <svg
+            width={svgW}
+            height={layout.headerHeight}
+            viewBox={`${svgOffsetX} 0 ${svgW} ${layout.headerHeight}`}
+            style={{ position: 'absolute', left: svgOffsetX, top: 0 }}
+            className="block"
+          >
+            {/* Top Tier (Month / Year / Decade) */}
+            {visibleTopTicks.map((tick) => {
+              const x = (tick.startDay - layout.startDay) * layout.dayWidth;
+              const w = (tick.endDay - tick.startDay) * layout.dayWidth;
+              return (
+                <g key={`top-${tick.startDay}`}>
+                  {tick.startDay > layout.startDay && (
+                    <line
+                      x1={x}
+                      y1={0}
+                      x2={x}
+                      y2={layout.topHeaderHeight}
+                      stroke={theme.divider}
+                      strokeWidth={1}
+                    />
+                  )}
+                  {w >= 38 && (
                     <text
-                      x={cx}
-                      y={layout.topHeaderHeight + 19}
-                      textAnchor="middle"
-                      fill={theme.textMuted}
-                      fontSize={10.5}
-                      fontWeight={500}
+                      x={x + 10}
+                      y={17}
+                      fill={theme.textSecondary}
+                      fontSize={11.5}
+                      fontWeight={600}
                       className="tabular-nums"
                     >
                       {tick.label}
                     </text>
-                  ))}
-              </g>
-            );
-          })}
+                  )}
+                </g>
+              );
+            })}
 
-          {/* Today Pill in Header */}
-          {layout.todayX !== null && (
-            <g>
-              <rect
-                x={layout.todayX - 22}
-                y={layout.headerHeight - 17}
-                width={44}
-                height={15}
-                rx={7.5}
-                fill={theme.todayBadgeBg}
-              />
-              <text
-                x={layout.todayX}
-                y={layout.headerHeight - 6.5}
-                textAnchor="middle"
-                fill={theme.todayBadgeText}
-                fontSize={9}
-                fontWeight={700}
-              >
-                TODAY
-              </text>
-            </g>
-          )}
-        </svg>
+            <line
+              x1={svgOffsetX}
+              y1={layout.topHeaderHeight}
+              x2={svgOffsetX + svgW}
+              y2={layout.topHeaderHeight}
+              stroke={theme.gridLine}
+              strokeWidth={1}
+            />
+
+            {/* Bottom Tier (Day / Week / Month / Quarter / Year / 5Y) */}
+            {visibleBottomTicks.map((tick) => {
+              const x = (tick.startDay - layout.startDay) * layout.dayWidth;
+              const w = (tick.endDay - tick.startDay) * layout.dayWidth;
+              const cx = x + w / 2;
+              return (
+                <g key={`bot-${tick.startDay}`}>
+                  {tick.startDay > layout.startDay && (
+                    <line
+                      x1={x}
+                      y1={layout.topHeaderHeight}
+                      x2={x}
+                      y2={layout.headerHeight}
+                      stroke={theme.gridLine}
+                      strokeWidth={1}
+                    />
+                  )}
+                  {w >= 16 &&
+                    (tick.subLabel ? (
+                      <>
+                        <text
+                          x={cx}
+                          y={layout.topHeaderHeight + 12}
+                          textAnchor="middle"
+                          fill={theme.textMuted}
+                          fontSize={9.5}
+                          fontWeight={500}
+                        >
+                          {tick.subLabel}
+                        </text>
+                        <text
+                          x={cx}
+                          y={layout.topHeaderHeight + 24}
+                          textAnchor="middle"
+                          fill={theme.textSecondary}
+                          fontSize={10.5}
+                          fontWeight={600}
+                          className="tabular-nums"
+                        >
+                          {tick.label}
+                        </text>
+                      </>
+                    ) : (
+                      <text
+                        x={cx}
+                        y={layout.topHeaderHeight + 19}
+                        textAnchor="middle"
+                        fill={theme.textMuted}
+                        fontSize={10.5}
+                        fontWeight={500}
+                        className="tabular-nums"
+                      >
+                        {tick.label}
+                      </text>
+                    ))}
+                </g>
+              );
+            })}
+
+            {/* Today Pill in Header */}
+            {layout.todayX !== null &&
+              layout.todayX >= visMinX - 30 &&
+              layout.todayX <= visMaxX + 30 && (
+                <g>
+                  <rect
+                    x={layout.todayX - 22}
+                    y={layout.headerHeight - 17}
+                    width={44}
+                    height={15}
+                    rx={7.5}
+                    fill={theme.todayBadgeBg}
+                  />
+                  <text
+                    x={layout.todayX}
+                    y={layout.headerHeight - 6.5}
+                    textAnchor="middle"
+                    fill={theme.todayBadgeText}
+                    fontSize={9}
+                    fontWeight={700}
+                  >
+                    TODAY
+                  </text>
+                </g>
+              )}
+          </svg>
+        </div>
       </div>
 
-      {/* Scrollable Timeline Canvas */}
+      {/* Scrollable Timeline Canvas (2D virtualized viewport-sized SVG) */}
       <div
         ref={scrollRef}
         onScroll={handleBodyScroll}
         onClick={() => selectItem(null)}
         className="flex-1 overflow-auto relative"
       >
-        <svg
-          ref={svgRef}
-          width={layout.timelineWidth}
-          height={layout.bodyHeight}
-          className="block"
+        <div
+          style={{
+            width: layout.timelineWidth,
+            height: layout.bodyHeight,
+            position: 'relative',
+          }}
         >
-          <defs>
-            {layout.rowGeometries.map((geom) => {
-              if (geom.kind !== 'task') return null;
-              let bx = geom.barX;
-              let bw = geom.barWidth;
-              if (drag && drag.itemId === geom.row.id) {
-                const shiftPx = drag.deltaDays * layout.dayWidth;
-                if (drag.mode === 'move-task') bx += shiftPx;
-                else if (drag.mode === 'resize-start') {
-                  bx += shiftPx;
-                  bw = Math.max(layout.dayWidth, bw - shiftPx);
-                } else if (drag.mode === 'resize-end') {
-                  bw = Math.max(layout.dayWidth, bw + shiftPx);
+          <svg
+            ref={svgRef}
+            width={svgW}
+            height={svgH}
+            viewBox={`${svgOffsetX} ${svgOffsetY} ${svgW} ${svgH}`}
+            style={{ position: 'absolute', left: svgOffsetX, top: svgOffsetY }}
+            className="block"
+          >
+            <defs>
+              {visibleGeometries.map((geom) => {
+                if (geom.kind !== 'task') return null;
+                const progressPct = Math.max(0, Math.min(100, geom.row.computedProgress ?? 0));
+                if (!settings.showProgress || progressPct <= 0) return null;
+                let bx = geom.barX;
+                let bw = geom.barWidth;
+                if (drag && drag.itemId === geom.row.id) {
+                  const shiftPx = drag.deltaDays * layout.dayWidth;
+                  if (drag.mode === 'move-task') bx += shiftPx;
+                  else if (drag.mode === 'resize-start') {
+                    bx += shiftPx;
+                    bw = Math.max(layout.dayWidth, bw - shiftPx);
+                  } else if (drag.mode === 'resize-end') {
+                    bw = Math.max(layout.dayWidth, bw + shiftPx);
+                  }
                 }
-              }
-              const rx = geom.row.depth >= 2 ? 5 : 6;
-              return (
-                <clipPath key={`clip-${geom.row.id}`} id={`live-bar-${geom.row.id}`}>
-                  <rect x={bx} y={geom.barY} width={bw} height={geom.barHeight} rx={rx} ry={rx} />
-                </clipPath>
-              );
-            })}
-          </defs>
-
-          {/* Row backgrounds & horizontal hairlines */}
-          {layout.rowGeometries.map((geom) => {
-            const isSelected = selectedId === geom.row.id;
-            const isHovered = hoveredId === geom.row.id;
-            const isLinkTarget = linkSession?.targetId === geom.row.id;
-            const isGroup = geom.row.item.type === 'group';
-            let fill = 'transparent';
-            if (isLinkTarget) fill = isDark ? 'rgba(99, 102, 241, 0.22)' : 'rgba(99, 102, 241, 0.12)';
-            else if (isSelected) fill = theme.rowSelectedBg;
-            else if (isHovered) fill = theme.rowHoverBg;
-            else if (isGroup) fill = theme.rowAltBg;
-
-            return (
-              <g
-                key={`rowbg-${geom.row.id}`}
-                onMouseEnter={() => onHoverId(geom.row.id)}
-                onMouseLeave={() => onHoverId(null)}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  selectItem(geom.row.id);
-                }}
-              >
-                <rect
-                  x={0}
-                  y={geom.y}
-                  width={layout.timelineWidth}
-                  height={geom.height}
-                  fill={fill}
-                />
-                <line
-                  x1={0}
-                  y1={geom.y + geom.height}
-                  x2={layout.timelineWidth}
-                  y2={geom.y + geom.height}
-                  stroke={theme.gridLine}
-                  strokeWidth={1}
-                />
-              </g>
-            );
-          })}
-
-          {/* Weekend bands */}
-          {layout.weekendBands.map((band) => (
-            <rect
-              key={`wk-${band.startDay}`}
-              x={band.x}
-              y={0}
-              width={band.width}
-              height={layout.bodyHeight}
-              fill={theme.weekendBg}
-              opacity={0.78}
-              className="pointer-events-none"
-            />
-          ))}
-
-          {/* Vertical grid lines */}
-          {layout.gridLines.map((gl, idx) => (
-            <line
-              key={`gl-${idx}`}
-              x1={gl.x}
-              y1={0}
-              x2={gl.x}
-              y2={layout.bodyHeight}
-              stroke={gl.isMajor ? theme.gridMajorLine : theme.gridLine}
-              strokeWidth={1}
-              className="pointer-events-none"
-            />
-          ))}
-
-          {/* Dependency connector arrows (behind bars, highlighted when connected item is active) */}
-          {liveEdges.length > 0 && (
-            <g className="pointer-events-none">
-              {liveEdges.map((edge) => {
-                const isActive =
-                  selectedId === edge.fromId ||
-                  selectedId === edge.toId ||
-                  hoveredId === edge.fromId ||
-                  hoveredId === edge.toId;
-                const stroke = isActive ? theme.dependencyLineActive : theme.dependencyLine;
+                const rx = geom.row.depth >= 2 ? 5 : 6;
                 return (
-                  <g key={edge.id}>
-                    <path
-                      d={edge.path}
-                      fill="none"
-                      stroke={stroke}
-                      strokeWidth={isActive ? 1.85 : 1.35}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      opacity={isActive ? 1 : 0.85}
-                    />
-                    <path
-                      d={edge.arrowPath}
-                      fill={stroke}
-                      opacity={isActive ? 1 : 0.92}
-                    />
-                  </g>
+                  <clipPath key={`clip-${geom.row.id}`} id={`live-bar-${geom.row.id}`}>
+                    <rect x={bx} y={geom.barY} width={bw} height={geom.barHeight} rx={rx} ry={rx} />
+                  </clipPath>
                 );
               })}
-            </g>
-          )}
+            </defs>
 
-          {/* Bars, Summaries & Milestones */}
-          {layout.rowGeometries.map((geom) => {
-            const swatch = getSwatch(
-              settings.palette,
-              geom.row.resolvedColor,
-              settings.theme,
-            );
-            const isSelected = selectedId === geom.row.id;
-            const isHovered = hoveredId === geom.row.id;
-            const isDraggingThis = drag?.itemId === geom.row.id;
-            const showConnectorDot = (isHovered || isSelected) && !drag && !linkSession;
+            {/* Row backgrounds & horizontal hairlines (visible rows only) */}
+            {visibleGeometries.map((geom) => {
+              const isSelected = selectedId === geom.row.id;
+              const isHovered = hoveredId === geom.row.id;
+              const isLinkTarget = linkSession?.targetId === geom.row.id;
+              const isGroup = geom.row.item.type === 'group';
+              let fill = 'transparent';
+              if (isLinkTarget) fill = isDark ? 'rgba(99, 102, 241, 0.22)' : 'rgba(99, 102, 241, 0.12)';
+              else if (isSelected) fill = theme.rowSelectedBg;
+              else if (isHovered) fill = theme.rowHoverBg;
+              else if (isGroup) fill = theme.rowAltBg;
 
-            if (geom.kind === 'summary') {
-              const bx = geom.barX;
-              const by = geom.barY;
-              const bw = geom.barWidth;
-              const bh = geom.barHeight;
-              const capH = 5;
               return (
                 <g
-                  key={`item-${geom.row.id}`}
+                  key={`rowbg-${geom.row.id}`}
+                  onMouseEnter={() => hoverStore.set(geom.row.id)}
+                  onMouseLeave={() => hoverStore.set(null)}
                   onClick={(e) => {
                     e.stopPropagation();
                     selectItem(geom.row.id);
                   }}
-                  onMouseEnter={() => onHoverId(geom.row.id)}
-                  onMouseLeave={() => onHoverId(null)}
-                  className="cursor-pointer"
                 >
-                  <path
-                    d={`M ${bx} ${by + 3} Q ${bx} ${by} ${bx + 3} ${by} H ${bx + bw - 3} Q ${bx + bw} ${by} ${bx + bw} ${by + 3} V ${by + bh + capH} L ${bx + bw - 5} ${by + bh} H ${bx + 5} L ${bx} ${by + bh + capH} Z`}
-                    fill={swatch.summaryFill}
-                    opacity={0.28}
-                  />
                   <rect
-                    x={bx}
-                    y={by}
-                    width={bw}
-                    height={bh}
-                    rx={3}
-                    fill={swatch.summaryFill}
-                    opacity={0.88}
+                    x={svgOffsetX}
+                    y={geom.y}
+                    width={svgW}
+                    height={geom.height}
+                    fill={fill}
                   />
-                  {geom.labelPlacement === 'right' && geom.labelText && (
-                    <text
-                      x={geom.labelX}
-                      y={geom.centerY + 3.5}
-                      fill={theme.textMuted}
-                      fontSize={10.5}
-                      fontWeight={600}
-                      className="tabular-nums pointer-events-none"
-                    >
-                      {geom.labelText}
-                    </text>
-                  )}
+                  <line
+                    x1={svgOffsetX}
+                    y1={geom.y + geom.height}
+                    x2={svgOffsetX + svgW}
+                    y2={geom.y + geom.height}
+                    stroke={theme.gridLine}
+                    strokeWidth={1}
+                  />
                 </g>
               );
-            }
+            })}
 
-            if (geom.kind === 'task') {
-              let bx = geom.barX;
-              let bw = geom.barWidth;
-              if (isDraggingThis && drag) {
-                const shiftPx = drag.deltaDays * layout.dayWidth;
-                if (drag.mode === 'move-task') {
-                  bx += shiftPx;
-                } else if (drag.mode === 'resize-start') {
-                  bx += shiftPx;
-                  bw = Math.max(layout.dayWidth, bw - shiftPx);
-                } else if (drag.mode === 'resize-end') {
-                  bw = Math.max(layout.dayWidth, bw + shiftPx);
+            {/* Weekend bands (visible horizontal window only) */}
+            {visibleWeekendBands.map((band) => (
+              <rect
+                key={`wk-${band.startDay}`}
+                x={band.x}
+                y={svgOffsetY}
+                width={band.width}
+                height={svgH}
+                fill={theme.weekendBg}
+                opacity={0.78}
+                className="pointer-events-none"
+              />
+            ))}
+
+            {/* Vertical grid lines (visible horizontal window only) */}
+            {visibleGridLines.map((gl, idx) => (
+              <line
+                key={`gl-${gl.x}-${idx}`}
+                x1={gl.x}
+                y1={svgOffsetY}
+                x2={gl.x}
+                y2={svgOffsetY + svgH}
+                stroke={gl.isMajor ? theme.gridMajorLine : theme.gridLine}
+                strokeWidth={1}
+                className="pointer-events-none"
+              />
+            ))}
+
+            {/* Dependency connector arrows (spatially culled to 2D viewport) */}
+            {liveEdges.length > 0 && (
+              <g className="pointer-events-none">
+                {liveEdges.map((edge) => {
+                  const isActive =
+                    selectedId === edge.fromId ||
+                    selectedId === edge.toId ||
+                    hoveredId === edge.fromId ||
+                    hoveredId === edge.toId;
+                  const stroke = isActive ? theme.dependencyLineActive : theme.dependencyLine;
+                  return (
+                    <g key={edge.id}>
+                      <path
+                        d={edge.path}
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth={isActive ? 1.85 : 1.35}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        opacity={isActive ? 1 : 0.85}
+                      />
+                      <path
+                        d={edge.arrowPath}
+                        fill={stroke}
+                        opacity={isActive ? 1 : 0.92}
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
+            {/* Bars, Summaries & Milestones (visible rows & horizontal extent) */}
+            {visibleGeometries.map((geom) => {
+              const isSelected = selectedId === geom.row.id;
+              const isHovered = hoveredId === geom.row.id;
+              const isDraggingThis = drag?.itemId === geom.row.id;
+
+              // Skip horizontally offscreen bars unless dragged/selected (allow room for right-side labels)
+              if (!isDraggingThis && !isSelected && geom.kind !== 'empty') {
+                const itemLeft =
+                  geom.kind === 'milestone' ? geom.milestoneCx - geom.milestoneSize : geom.barX;
+                const itemRight =
+                  geom.kind === 'milestone'
+                    ? geom.milestoneCx + 280
+                    : geom.barX + geom.barWidth + 280;
+                if (itemRight < visMinX || itemLeft > visMaxX) {
+                  return null;
                 }
               }
 
-              const rx = geom.row.depth >= 2 ? 5 : 6;
-              const progressPct = Math.max(0, Math.min(100, geom.row.computedProgress ?? 0));
-              const progressW = settings.showProgress ? (bw * progressPct) / 100 : 0;
-              const labelInside = geom.labelPlacement === 'inside' && bw >= 70;
-              const iconShift = geom.row.resolvedIcon ? 16 : 0;
-              const labelX = labelInside ? bx + 10 + iconShift : bx + bw + 12;
+              const swatch = getSwatch(
+                settings.palette,
+                geom.row.resolvedColor,
+                settings.theme,
+              );
+              const showConnectorDot = (isHovered || isSelected) && !drag && !linkSession;
 
-              return (
-                <g
-                  key={`item-${geom.row.id}`}
-                  onMouseEnter={() => onHoverId(geom.row.id)}
-                  onMouseLeave={() => onHoverId(null)}
-                >
-                  {/* Selection halo */}
-                  {isSelected && (
-                    <rect
-                      x={bx - 2.5}
-                      y={geom.barY - 2.5}
-                      width={bw + 5}
-                      height={geom.barHeight + 5}
-                      rx={rx + 2}
-                      fill="none"
-                      stroke={isDark ? '#818CF8' : '#4F46E5'}
-                      strokeWidth={1.75}
-                      opacity={0.85}
-                    />
-                  )}
-
-                  {/* Draggable main pill */}
+              if (geom.kind === 'summary') {
+                const bx = geom.barX;
+                const by = geom.barY;
+                const bw = geom.barWidth;
+                const bh = geom.barHeight;
+                const capH = 5;
+                return (
                   <g
-                    onPointerDown={(e) => startDrag(e, geom, 'move-task')}
+                    key={`item-${geom.row.id}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       selectItem(geom.row.id);
                     }}
-                    className={isDraggingThis ? 'cursor-grabbing' : 'cursor-grab'}
+                    onMouseEnter={() => hoverStore.set(geom.row.id)}
+                    onMouseLeave={() => hoverStore.set(null)}
+                    className="cursor-pointer"
                   >
+                    <path
+                      d={`M ${bx} ${by + 3} Q ${bx} ${by} ${bx + 3} ${by} H ${bx + bw - 3} Q ${bx + bw} ${by} ${bx + bw} ${by + 3} V ${by + bh + capH} L ${bx + bw - 5} ${by + bh} H ${bx + 5} L ${bx} ${by + bh + capH} Z`}
+                      fill={swatch.summaryFill}
+                      opacity={0.28}
+                    />
                     <rect
                       x={bx}
-                      y={geom.barY}
+                      y={by}
                       width={bw}
-                      height={geom.barHeight}
-                      rx={rx}
-                      ry={rx}
-                      fill={swatch.bar}
-                      opacity={geom.row.depth >= 2 ? 0.86 : 0.96}
+                      height={bh}
+                      rx={3}
+                      fill={swatch.summaryFill}
+                      opacity={0.88}
                     />
-                    {progressW > 0 && (
-                      <rect
-                        x={bx}
-                        y={geom.barY}
-                        width={progressW}
-                        height={geom.barHeight}
-                        fill={swatch.progress}
-                        clipPath={`url(#live-bar-${geom.row.id})`}
-                      />
-                    )}
-                    <rect
-                      x={bx + 0.5}
-                      y={geom.barY + 0.5}
-                      width={Math.max(0, bw - 1)}
-                      height={Math.max(0, geom.barHeight - 1)}
-                      rx={rx}
-                      ry={rx}
-                      fill="none"
-                      stroke={swatch.border}
-                      strokeOpacity={0.35}
-                      strokeWidth={1}
-                    />
-                  </g>
-
-                  {/* Left resize handle */}
-                  <rect
-                    x={bx - 3}
-                    y={geom.barY}
-                    width={9}
-                    height={geom.barHeight}
-                    fill="transparent"
-                    className="cursor-ew-resize"
-                    onPointerDown={(e) => startDrag(e, geom, 'resize-start')}
-                  />
-
-                  {/* Right resize handle */}
-                  <rect
-                    x={bx + bw - 6}
-                    y={geom.barY}
-                    width={8}
-                    height={geom.barHeight}
-                    fill="transparent"
-                    className="cursor-ew-resize"
-                    onPointerDown={(e) => startDrag(e, geom, 'resize-end')}
-                  />
-
-                  {/* Right-edge dependency connector handle (visible on hover/selection) */}
-                  {showConnectorDot && (
-                    <circle
-                      cx={bx + bw + 5}
-                      cy={geom.centerY}
-                      r={4.5}
-                      fill={theme.cardBg}
-                      stroke={theme.dependencyLineActive}
-                      strokeWidth={1.75}
-                      className="cursor-crosshair"
-                      onPointerDown={(e) => startLink(e, geom)}
-                    >
-                      <title>Drag to another task or milestone to link dependency</title>
-                    </circle>
-                  )}
-
-                  {/* Smart Label + optional bar charm */}
-                  {labelInside ? (
-                    <>
-                      {geom.row.resolvedIcon && (
-                        <SvgCharm
-                          icon={geom.row.resolvedIcon}
-                          x={bx + 8}
-                          y={geom.centerY - 6}
-                          size={12}
-                          color={swatch.textOnBar}
-                        />
-                      )}
+                    {geom.labelPlacement === 'right' && geom.labelText && (
                       <text
-                        x={labelX}
-                        y={geom.centerY + 4}
-                        fill={swatch.textOnBar}
-                        fontSize={11.5}
-                        fontWeight={550}
-                        className="pointer-events-none"
+                        x={geom.labelX}
+                        y={geom.centerY + 3.5}
+                        fill={theme.textMuted}
+                        fontSize={10.5}
+                        fontWeight={600}
+                        className="tabular-nums pointer-events-none"
                       >
                         {geom.labelText}
                       </text>
-                      {geom.secondaryLabel && (
-                        <text
-                          x={bx + bw + 12}
-                          y={geom.centerY + 3.5}
-                          fill={theme.textMuted}
-                          fontSize={11}
-                          fontWeight={450}
-                          className="pointer-events-none"
-                        >
-                          {geom.secondaryLabel}
-                        </text>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {geom.row.resolvedIcon && bw >= 24 && (
-                        <SvgCharm
-                          icon={geom.row.resolvedIcon}
-                          x={bx + bw / 2 - 6}
-                          y={geom.centerY - 6}
-                          size={12}
-                          color={swatch.textOnBar}
-                        />
-                      )}
-                      <text
-                        x={labelX}
-                        y={geom.centerY + 4}
-                        fill={theme.textPrimary}
-                        fontSize={11.5}
-                        fontWeight={500}
-                        className="pointer-events-none"
-                      >
-                        {geom.secondaryLabel
-                          ? `${geom.labelText} · ${geom.secondaryLabel}`
-                          : geom.labelText}
-                      </text>
-                    </>
-                  )}
-                </g>
-              );
-            }
+                    )}
+                  </g>
+                );
+              }
 
-            if (geom.kind === 'milestone') {
-              const shiftPx =
-                isDraggingThis && drag ? drag.deltaDays * layout.dayWidth : 0;
-              const cx = geom.milestoneCx + shiftPx;
-              const cy = geom.centerY;
-              const s = geom.milestoneSize;
+              if (geom.kind === 'task') {
+                let bx = geom.barX;
+                let bw = geom.barWidth;
+                if (isDraggingThis && drag) {
+                  const shiftPx = drag.deltaDays * layout.dayWidth;
+                  if (drag.mode === 'move-task') {
+                    bx += shiftPx;
+                  } else if (drag.mode === 'resize-start') {
+                    bx += shiftPx;
+                    bw = Math.max(layout.dayWidth, bw - shiftPx);
+                  } else if (drag.mode === 'resize-end') {
+                    bw = Math.max(layout.dayWidth, bw + shiftPx);
+                  }
+                }
 
-              return (
-                <g
-                  key={`item-${geom.row.id}`}
-                  onMouseEnter={() => onHoverId(geom.row.id)}
-                  onMouseLeave={() => onHoverId(null)}
-                >
+                const rx = geom.row.depth >= 2 ? 5 : 6;
+                const progressPct = Math.max(0, Math.min(100, geom.row.computedProgress ?? 0));
+                const progressW = settings.showProgress ? (bw * progressPct) / 100 : 0;
+                const labelInside = geom.labelPlacement === 'inside' && bw >= 70;
+                const iconShift = geom.row.resolvedIcon ? 16 : 0;
+                const labelX = labelInside ? bx + 10 + iconShift : bx + bw + 12;
+
+                return (
                   <g
-                    onPointerDown={(e) => startDrag(e, geom, 'move-milestone')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      selectItem(geom.row.id);
-                    }}
-                    className={isDraggingThis ? 'cursor-grabbing' : 'cursor-grab'}
+                    key={`item-${geom.row.id}`}
+                    onMouseEnter={() => hoverStore.set(geom.row.id)}
+                    onMouseLeave={() => hoverStore.set(null)}
                   >
+                    {/* Selection halo */}
                     {isSelected && (
                       <rect
-                        x={cx - (s + 6) / 2}
-                        y={cy - (s + 6) / 2}
-                        width={s + 6}
-                        height={s + 6}
-                        rx={3.5}
+                        x={bx - 2.5}
+                        y={geom.barY - 2.5}
+                        width={bw + 5}
+                        height={geom.barHeight + 5}
+                        rx={rx + 2}
                         fill="none"
                         stroke={isDark ? '#818CF8' : '#4F46E5'}
                         strokeWidth={1.75}
-                        transform={`rotate(45 ${cx} ${cy})`}
+                        opacity={0.85}
                       />
                     )}
-                    <rect
-                      x={cx - s / 2}
-                      y={cy - s / 2}
-                      width={s}
-                      height={s}
-                      rx={2.5}
-                      fill={swatch.bar}
-                      stroke={theme.milestoneHalo}
-                      strokeWidth={2}
-                      transform={`rotate(45 ${cx} ${cy})`}
-                    />
-                  </g>
 
-                  {showConnectorDot && (
-                    <circle
-                      cx={cx + s * 0.72 + 5}
-                      cy={cy}
-                      r={4}
-                      fill={theme.cardBg}
-                      stroke={theme.dependencyLineActive}
-                      strokeWidth={1.75}
-                      className="cursor-crosshair"
-                      onPointerDown={(e) => startLink(e, geom)}
+                    {/* Draggable main pill */}
+                    <g
+                      onPointerDown={(e) => startDrag(e, geom, 'move-task')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        selectItem(geom.row.id);
+                      }}
+                      className={isDraggingThis ? 'cursor-grabbing' : 'cursor-grab'}
                     >
-                      <title>Drag to another task or milestone to link dependency</title>
-                    </circle>
-                  )}
+                      <rect
+                        x={bx}
+                        y={geom.barY}
+                        width={bw}
+                        height={geom.barHeight}
+                        rx={rx}
+                        ry={rx}
+                        fill={swatch.bar}
+                        opacity={geom.row.depth >= 2 ? 0.86 : 0.96}
+                      />
+                      {progressW > 0 && (
+                        <rect
+                          x={bx}
+                          y={geom.barY}
+                          width={progressW}
+                          height={geom.barHeight}
+                          fill={swatch.progress}
+                          clipPath={`url(#live-bar-${geom.row.id})`}
+                        />
+                      )}
+                      <rect
+                        x={bx + 0.5}
+                        y={geom.barY + 0.5}
+                        width={Math.max(0, bw - 1)}
+                        height={Math.max(0, geom.barHeight - 1)}
+                        rx={rx}
+                        ry={rx}
+                        fill="none"
+                        stroke={swatch.border}
+                        strokeOpacity={0.35}
+                        strokeWidth={1}
+                      />
+                    </g>
 
-                  <text
-                    x={cx + s * 0.85 + 9}
-                    y={cy + 4}
-                    fill={theme.textPrimary}
-                    fontSize={11.5}
-                    fontWeight={600}
-                    className="pointer-events-none"
+                    {/* Left resize handle */}
+                    <rect
+                      x={bx - 3}
+                      y={geom.barY}
+                      width={9}
+                      height={geom.barHeight}
+                      fill="transparent"
+                      className="cursor-ew-resize"
+                      onPointerDown={(e) => startDrag(e, geom, 'resize-start')}
+                    />
+
+                    {/* Right resize handle */}
+                    <rect
+                      x={bx + bw - 6}
+                      y={geom.barY}
+                      width={8}
+                      height={geom.barHeight}
+                      fill="transparent"
+                      className="cursor-ew-resize"
+                      onPointerDown={(e) => startDrag(e, geom, 'resize-end')}
+                    />
+
+                    {/* Right-edge dependency connector handle (visible on hover/selection) */}
+                    {showConnectorDot && (
+                      <circle
+                        cx={bx + bw + 5}
+                        cy={geom.centerY}
+                        r={4.5}
+                        fill={theme.cardBg}
+                        stroke={theme.dependencyLineActive}
+                        strokeWidth={1.75}
+                        className="cursor-crosshair"
+                        onPointerDown={(e) => startLink(e, geom)}
+                      >
+                        <title>Drag to another task or milestone to link dependency</title>
+                      </circle>
+                    )}
+
+                    {/* Smart Label + optional bar charm */}
+                    {labelInside ? (
+                      <>
+                        {geom.row.resolvedIcon && (
+                          <SvgCharm
+                            icon={geom.row.resolvedIcon}
+                            x={bx + 8}
+                            y={geom.centerY - 6}
+                            size={12}
+                            color={swatch.textOnBar}
+                          />
+                        )}
+                        <text
+                          x={labelX}
+                          y={geom.centerY + 4}
+                          fill={swatch.textOnBar}
+                          fontSize={11.5}
+                          fontWeight={550}
+                          className="pointer-events-none"
+                        >
+                          {geom.labelText}
+                        </text>
+                        {geom.secondaryLabel && (
+                          <text
+                            x={bx + bw + 12}
+                            y={geom.centerY + 3.5}
+                            fill={theme.textMuted}
+                            fontSize={11}
+                            fontWeight={450}
+                            className="pointer-events-none"
+                          >
+                            {geom.secondaryLabel}
+                          </text>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {geom.row.resolvedIcon && bw >= 24 && (
+                          <SvgCharm
+                            icon={geom.row.resolvedIcon}
+                            x={bx + bw / 2 - 6}
+                            y={geom.centerY - 6}
+                            size={12}
+                            color={swatch.textOnBar}
+                          />
+                        )}
+                        <text
+                          x={labelX}
+                          y={geom.centerY + 4}
+                          fill={theme.textPrimary}
+                          fontSize={11.5}
+                          fontWeight={500}
+                          className="pointer-events-none"
+                        >
+                          {geom.secondaryLabel
+                            ? `${geom.labelText} · ${geom.secondaryLabel}`
+                            : geom.labelText}
+                        </text>
+                      </>
+                    )}
+                  </g>
+                );
+              }
+
+              if (geom.kind === 'milestone') {
+                const shiftPx =
+                  isDraggingThis && drag ? drag.deltaDays * layout.dayWidth : 0;
+                const cx = geom.milestoneCx + shiftPx;
+                const cy = geom.centerY;
+                const s = geom.milestoneSize;
+
+                return (
+                  <g
+                    key={`item-${geom.row.id}`}
+                    onMouseEnter={() => hoverStore.set(geom.row.id)}
+                    onMouseLeave={() => hoverStore.set(null)}
                   >
-                    {geom.secondaryLabel
-                      ? `${geom.labelText} · ${geom.secondaryLabel}`
-                      : geom.labelText}
-                  </text>
-                </g>
-              );
-            }
+                    <g
+                      onPointerDown={(e) => startDrag(e, geom, 'move-milestone')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        selectItem(geom.row.id);
+                      }}
+                      className={isDraggingThis ? 'cursor-grabbing' : 'cursor-grab'}
+                    >
+                      {isSelected && (
+                        <rect
+                          x={cx - (s + 6) / 2}
+                          y={cy - (s + 6) / 2}
+                          width={s + 6}
+                          height={s + 6}
+                          rx={3.5}
+                          fill="none"
+                          stroke={isDark ? '#818CF8' : '#4F46E5'}
+                          strokeWidth={1.75}
+                          transform={`rotate(45 ${cx} ${cy})`}
+                        />
+                      )}
+                      <rect
+                        x={cx - s / 2}
+                        y={cy - s / 2}
+                        width={s}
+                        height={s}
+                        rx={2.5}
+                        fill={swatch.bar}
+                        stroke={theme.milestoneHalo}
+                        strokeWidth={2}
+                        transform={`rotate(45 ${cx} ${cy})`}
+                      />
+                    </g>
 
-            return null;
-          })}
+                    {showConnectorDot && (
+                      <circle
+                        cx={cx + s * 0.72 + 5}
+                        cy={cy}
+                        r={4}
+                        fill={theme.cardBg}
+                        stroke={theme.dependencyLineActive}
+                        strokeWidth={1.75}
+                        className="cursor-crosshair"
+                        onPointerDown={(e) => startLink(e, geom)}
+                      >
+                        <title>Drag to another task or milestone to link dependency</title>
+                      </circle>
+                    )}
 
-          {/* Live dashed preview line while connecting two items */}
-          {linkSession && (
-            <g className="pointer-events-none">
-              <line
-                x1={linkSession.startX}
-                y1={linkSession.startY}
-                x2={linkSession.cursorX}
-                y2={linkSession.cursorY}
-                stroke={theme.dependencyLineActive}
-                strokeWidth={2}
-                strokeDasharray="4 3"
-              />
-              <circle
-                cx={linkSession.cursorX}
-                cy={linkSession.cursorY}
-                r={4}
-                fill={theme.dependencyLineActive}
-              />
-            </g>
-          )}
+                    <text
+                      x={cx + s * 0.85 + 9}
+                      y={cy + 4}
+                      fill={theme.textPrimary}
+                      fontSize={11.5}
+                      fontWeight={600}
+                      className="pointer-events-none"
+                    >
+                      {geom.secondaryLabel
+                        ? `${geom.labelText} · ${geom.secondaryLabel}`
+                        : geom.labelText}
+                    </text>
+                  </g>
+                );
+              }
 
-          {/* Today vertical indicator */}
-          {layout.todayX !== null && (
-            <line
-              x1={layout.todayX}
-              y1={0}
-              x2={layout.todayX}
-              y2={layout.bodyHeight}
-              stroke={theme.todayLine}
-              strokeWidth={1.5}
-              strokeDasharray="4 3"
-              className="pointer-events-none"
-            />
-          )}
-        </svg>
+              return null;
+            })}
+
+            {/* Live dashed preview line while connecting two items */}
+            {linkSession && (
+              <g className="pointer-events-none">
+                <line
+                  x1={linkSession.startX}
+                  y1={linkSession.startY}
+                  x2={linkSession.cursorX}
+                  y2={linkSession.cursorY}
+                  stroke={theme.dependencyLineActive}
+                  strokeWidth={2}
+                  strokeDasharray="4 3"
+                />
+                <circle
+                  cx={linkSession.cursorX}
+                  cy={linkSession.cursorY}
+                  r={4}
+                  fill={theme.dependencyLineActive}
+                />
+              </g>
+            )}
+
+            {/* Today vertical indicator */}
+            {layout.todayX !== null &&
+              layout.todayX >= visMinX - 10 &&
+              layout.todayX <= visMaxX + 10 && (
+                <line
+                  x1={layout.todayX}
+                  y1={svgOffsetY}
+                  x2={layout.todayX}
+                  y2={svgOffsetY + svgH}
+                  stroke={theme.todayLine}
+                  strokeWidth={1.5}
+                  strokeDasharray="4 3"
+                  className="pointer-events-none"
+                />
+              )}
+          </svg>
+        </div>
       </div>
 
       {/* Floating drag HUD pill */}
@@ -981,4 +1240,4 @@ export function TimelineCanvas({
       )}
     </div>
   );
-}
+});

@@ -43,6 +43,19 @@ export function collectAllIds(items: GanttItem[]): Set<string> {
   return ids;
 }
 
+export function countAllItems(items: GanttItem[]): number {
+  let count = 0;
+  function walk(list: GanttItem[]) {
+    for (const item of list) {
+      count += 1;
+      const children = getChildren(item);
+      if (children.length > 0) walk(children);
+    }
+  }
+  walk(items);
+  return count;
+}
+
 export function collectItemMap(items: GanttItem[]): Map<string, GanttItem> {
   const map = new Map<string, GanttItem>();
   function walk(list: GanttItem[]) {
@@ -63,7 +76,10 @@ interface RollupStats {
   progressCount: number;
 }
 
-function computeRollup(items: GanttItem[]): RollupStats {
+function computeRollup(
+  items: GanttItem[],
+  cache?: Map<string, RollupStats>,
+): RollupStats {
   let start: string | null = null;
   let end: string | null = null;
   let weightedProgressSum = 0;
@@ -74,8 +90,16 @@ function computeRollup(items: GanttItem[]): RollupStats {
       start = start ? minIso(start, item.date) : item.date;
       end = end ? maxIso(end, item.date) : item.date;
     } else if (item.type === 'task') {
-      const childRollup =
-        item.children && item.children.length > 0 ? computeRollup(item.children) : null;
+      let childRollup: RollupStats | null = null;
+      if (item.children && item.children.length > 0) {
+        const cached = cache?.get(item.id);
+        if (cached) {
+          childRollup = cached;
+        } else {
+          childRollup = computeRollup(item.children, cache);
+          cache?.set(item.id, childRollup);
+        }
+      }
       const effStart = childRollup?.start ? minIso(item.start, childRollup.start) : item.start;
       const effEnd = childRollup?.end ? maxIso(item.end, childRollup.end) : item.end;
       start = start ? minIso(start, effStart) : effStart;
@@ -89,7 +113,11 @@ function computeRollup(items: GanttItem[]): RollupStats {
         progressCount += 1;
       }
     } else if (item.type === 'group') {
-      const childRollup = computeRollup(item.children);
+      let childRollup = cache?.get(item.id);
+      if (!childRollup) {
+        childRollup = computeRollup(item.children, cache);
+        cache?.set(item.id, childRollup);
+      }
       if (childRollup.start) {
         start = start ? minIso(start, childRollup.start) : childRollup.start;
       }
@@ -109,8 +137,18 @@ export function flattenVisibleRows(
   defaultColor: ItemColor = 'indigo',
   colorResolver?: (item: GanttItem, inherited: ItemColor) => ItemColor,
   iconResolver?: (item: GanttItem) => string | undefined,
+  maxRows?: number,
 ): FlatRow[] {
   const rows: FlatRow[] = [];
+  const rollupCache = new Map<string, RollupStats>();
+
+  function getRollupForChildren(ownerId: string, children: GanttItem[]): RollupStats {
+    const cached = rollupCache.get(ownerId);
+    if (cached) return cached;
+    const computed = computeRollup(children, rollupCache);
+    rollupCache.set(ownerId, computed);
+    return computed;
+  }
 
   function walk(
     list: GanttItem[],
@@ -119,6 +157,7 @@ export function flattenVisibleRows(
     inheritedColor: ItemColor,
   ) {
     for (let i = 0; i < list.length; i++) {
+      if (maxRows !== undefined && rows.length >= maxRows) return;
       const item = list[i];
       const resolvedColor: ItemColor = colorResolver
         ? colorResolver(item, inheritedColor)
@@ -127,6 +166,7 @@ export function flattenVisibleRows(
       const children = getChildren(item);
       const hasChildren = children.length > 0;
       const isCollapsed = Boolean(item.type !== 'milestone' && item.collapsed);
+      const canIndent = i > 0 && list[i - 1].type !== 'milestone';
 
       let computedStart: string | null = null;
       let computedEnd: string | null = null;
@@ -135,7 +175,7 @@ export function flattenVisibleRows(
 
       if (item.type === 'group') {
         isSummary = true;
-        const rollup = computeRollup(item.children);
+        const rollup = getRollupForChildren(item.id, item.children);
         computedStart = rollup.start;
         computedEnd = rollup.end;
         computedProgress =
@@ -144,7 +184,7 @@ export function flattenVisibleRows(
             : null;
       } else if (item.type === 'task') {
         if (hasChildren) {
-          const rollup = computeRollup(children);
+          const rollup = getRollupForChildren(item.id, children);
           computedStart = rollup.start ? minIso(item.start, rollup.start) : item.start;
           computedEnd = rollup.end ? maxIso(item.end, rollup.end) : item.end;
           computedProgress =
@@ -178,6 +218,7 @@ export function flattenVisibleRows(
         computedEnd,
         computedProgress,
         isSummary,
+        canIndent,
       });
 
       if (hasChildren && !isCollapsed) {
@@ -320,15 +361,14 @@ export function deleteItemById(items: GanttItem[], id: string): GanttItem[] {
 
 /**
  * Returns true if adding `fromId -> toId` (i.e. `toId` depends on `fromId`)
- * would introduce a dependency cycle or self-dependency.
+ * would introduce a dependency cycle or self-dependency, using a pre-built item map.
  */
-export function wouldCreateCycle(
-  items: GanttItem[],
+export function wouldCreateCycleWithMap(
+  map: Map<string, GanttItem>,
   fromId: string,
   toId: string,
 ): boolean {
   if (fromId === toId) return true;
-  const map = collectItemMap(items);
   // Check if `toId` is already an ancestor (transitive dependency) of `fromId`
   const visited = new Set<string>();
   const stack: string[] = [fromId];
@@ -344,6 +384,19 @@ export function wouldCreateCycle(
     }
   }
   return false;
+}
+
+/**
+ * Returns true if adding `fromId -> toId` (i.e. `toId` depends on `fromId`)
+ * would introduce a dependency cycle or self-dependency.
+ */
+export function wouldCreateCycle(
+  items: GanttItem[],
+  fromId: string,
+  toId: string,
+): boolean {
+  if (fromId === toId) return true;
+  return wouldCreateCycleWithMap(collectItemMap(items), fromId, toId);
 }
 
 export function addDependencyLink(
@@ -389,21 +442,52 @@ export function removeDependencyLink(
 export function getDependencyCandidates(
   items: GanttItem[],
   targetId: string,
+  prebuiltMap?: Map<string, GanttItem>,
 ): { id: string; name: string; type: 'task' | 'milestone' }[] {
-  const target = findItemById(items, targetId);
+  const map = prebuiltMap ?? collectItemMap(items);
+  const target = map.get(targetId);
   const existing = new Set(
     target && target.type !== 'group' ? (target.dependsOn ?? []) : [],
   );
+
+  // Build reverse adjacency map (predecessor -> dependents) in O(N + E),
+  // then run a single DFS from `targetId` to find all nodes that transitively
+  // depend on `targetId` (adding them as predecessors would form a cycle).
+  const dependentsOf = new Map<string, string[]>();
+  for (const item of map.values()) {
+    if (item.type === 'group' || !item.dependsOn || item.dependsOn.length === 0) {
+      continue;
+    }
+    for (const depId of item.dependsOn) {
+      let list = dependentsOf.get(depId);
+      if (!list) {
+        list = [];
+        dependentsOf.set(depId, list);
+      }
+      list.push(item.id);
+    }
+  }
+
+  const forbidden = new Set<string>([targetId]);
+  const stack: string[] = [targetId];
+  while (stack.length > 0) {
+    const curr = stack.pop()!;
+    const deps = dependentsOf.get(curr);
+    if (!deps) continue;
+    for (const nextId of deps) {
+      if (!forbidden.has(nextId)) {
+        forbidden.add(nextId);
+        stack.push(nextId);
+      }
+    }
+  }
+
   const candidates: { id: string; name: string; type: 'task' | 'milestone' }[] = [];
 
   function walk(list: GanttItem[]) {
     for (const item of list) {
       if (item.type !== 'group') {
-        if (
-          item.id !== targetId &&
-          !existing.has(item.id) &&
-          !wouldCreateCycle(items, item.id, targetId)
-        ) {
+        if (!forbidden.has(item.id) && !existing.has(item.id)) {
           candidates.push({ id: item.id, name: item.name, type: item.type });
         }
       }
@@ -621,18 +705,51 @@ export function getProjectDateBounds(
 
   if (tight) {
     const span = Math.max(1, rawEnd - rawStart + 1);
-    const padBefore = span > 120 ? 3 : 1;
-    const padAfter = span > 120 ? 5 : 2;
+    const padBefore = span > 1800 ? 30 : span > 120 ? 3 : 1;
+    const padAfter = span > 1800 ? 45 : span > 120 ? 5 : 2;
     return {
       startDay: rawStart - padBefore,
       endDay: rawEnd + 1 + padAfter,
     };
   }
 
-  const padBefore = zoom === 'day' ? 4 : zoom === 'week' ? 7 : zoom === 'month' ? 14 : 28;
-  const padAfter = zoom === 'day' ? 10 : zoom === 'week' ? 21 : zoom === 'month' ? 35 : 60;
+  const padBefore =
+    zoom === 'day'
+      ? 4
+      : zoom === 'week'
+        ? 7
+        : zoom === 'month'
+          ? 14
+          : zoom === 'quarter'
+            ? 28
+            : zoom === 'year'
+              ? 60
+              : 180;
+  const padAfter =
+    zoom === 'day'
+      ? 10
+      : zoom === 'week'
+        ? 21
+        : zoom === 'month'
+          ? 35
+          : zoom === 'quarter'
+            ? 60
+            : zoom === 'year'
+              ? 120
+              : 365;
 
-  const minSpan = zoom === 'day' ? 24 : zoom === 'week' ? 56 : zoom === 'month' ? 150 : 270;
+  const minSpan =
+    zoom === 'day'
+      ? 24
+      : zoom === 'week'
+        ? 56
+        : zoom === 'month'
+          ? 150
+          : zoom === 'quarter'
+            ? 270
+            : zoom === 'year'
+              ? 730
+              : 3650;
 
   const startDay = rawStart - padBefore;
   const endDay = Math.max(rawEnd + 1 + padAfter, startDay + minSpan);

@@ -6,14 +6,25 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
+  useState,
   type ReactNode,
 } from 'react';
-import { validateProjectData } from '@/core/schema';
-import { createDefaultProject } from '@/core/templates';
+import {
+  collectMetadataFields,
+  type MetadataFieldInfo,
+} from '@/core/metadata';
+import {
+  loadInitialProjectSync,
+  loadProjectFromIndexedDb,
+  saveProjectToStorage,
+} from '@/core/storage';
 import {
   addChildItem,
   addDependencyLink,
   collectAllIds,
+  collectItemMap,
+  countAllItems,
   createItemId,
   deleteItemById,
   duplicateItemById,
@@ -34,9 +45,12 @@ import {
   type SortState,
 } from '@/core/types';
 
-const STORAGE_KEY = 'plott:v1:project';
-const LEGACY_STORAGE_KEY = 'p-gantt:v1:project';
-const MAX_HISTORY = 50;
+function getHistoryLimit(project: GanttProject): number {
+  const count = countAllItems(project.items);
+  if (count > 2000) return 8;
+  if (count > 500) return 15;
+  return 50;
+}
 
 export type DrawerMode = 'none' | 'code' | 'export' | 'csv';
 
@@ -135,7 +149,8 @@ function commitProject(
   if (!pushHistory) {
     return { ...state, project: nextProject };
   }
-  const past = [...state.past, state.project].slice(-MAX_HISTORY);
+  const limit = getHistoryLimit(nextProject);
+  const past = [...state.past, state.project].slice(-limit);
   return {
     ...state,
     project: nextProject,
@@ -428,11 +443,12 @@ function reducer(state: StoreState, action: Action): StoreState {
       const nextPast = state.past.slice(0, -1);
       const stillExists =
         state.selectedId && findItemById(previous.items, state.selectedId) !== null;
+      const limit = getHistoryLimit(previous);
       return {
         ...state,
         project: previous,
         past: nextPast,
-        future: [state.project, ...state.future].slice(0, MAX_HISTORY),
+        future: [state.project, ...state.future].slice(0, limit),
         selectedId: stillExists ? state.selectedId : null,
       };
     }
@@ -442,10 +458,11 @@ function reducer(state: StoreState, action: Action): StoreState {
       const [nextProject, ...restFuture] = state.future;
       const stillExists =
         state.selectedId && findItemById(nextProject.items, state.selectedId) !== null;
+      const limit = getHistoryLimit(nextProject);
       return {
         ...state,
         project: nextProject,
-        past: [...state.past, state.project].slice(-MAX_HISTORY),
+        past: [...state.past, state.project].slice(-limit),
         future: restFuture,
         selectedId: stillExists ? state.selectedId : null,
       };
@@ -456,26 +473,12 @@ function reducer(state: StoreState, action: Action): StoreState {
   }
 }
 
-function loadInitialProject(): GanttProject {
-  try {
-    if (typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function') {
-      const raw =
-        window.localStorage.getItem(STORAGE_KEY) ??
-        window.localStorage.getItem(LEGACY_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        const validated = validateProjectData(parsed);
-        if (validated.ok) return validated.project;
-      }
-    }
-  } catch {
-    // Fallback to default template
-  }
-  return createDefaultProject();
-}
-
 interface GanttContextValue {
   project: GanttProject;
+  itemMap: Map<string, GanttItem>;
+  itemCount: number;
+  metadataFields: MetadataFieldInfo[];
+  storageWarning: string | null;
   selectedId: string | null;
   selectedItem: GanttItem | null;
   drawer: DrawerMode;
@@ -518,8 +521,13 @@ interface GanttContextValue {
 const GanttContext = createContext<GanttContextValue | null>(null);
 
 export function GanttProvider({ children }: { children: ReactNode }) {
+  const initialLoadRef = useRef<{ project: GanttProject; shouldHydrateIdb: boolean } | null>(null);
+  if (initialLoadRef.current === null) {
+    initialLoadRef.current = loadInitialProjectSync();
+  }
+
   const [state, dispatch] = useReducer(reducer, undefined, () => ({
-    project: loadInitialProject(),
+    project: initialLoadRef.current!.project,
     past: [],
     future: [],
     selectedId: null,
@@ -528,18 +536,53 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     sort: null as SortState | null,
   }));
 
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const userMutatedRef = useRef(false);
+  const initialProjectRef = useRef(state.project);
+  if (state.project !== initialProjectRef.current) {
+    userMutatedRef.current = true;
+  }
+
+  // Hydrate large projects stored in IndexedDB asynchronously on mount
   useEffect(() => {
+    if (!initialLoadRef.current?.shouldHydrateIdb) return;
+    let cancelled = false;
+    void loadProjectFromIndexedDb().then((loaded) => {
+      if (cancelled || !loaded || userMutatedRef.current) return;
+      dispatch({ type: 'SET_PROJECT', project: loaded, pushHistory: false, resetFilter: false });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Shared memoized indexes (computed once per project.items change across the entire app)
+  const itemMap = useMemo(() => collectItemMap(state.project.items), [state.project.items]);
+  const itemCount = itemMap.size;
+  const metadataFields = useMemo(
+    () => collectMetadataFields(state.project.items, state.project.settings.visibleColumns),
+    [state.project.items, state.project.settings.visibleColumns],
+  );
+
+  // Debounced async persistence to IndexedDB (with localStorage mirror/fallback)
+  const skipFirstSaveRef = useRef(true);
+  useEffect(() => {
+    if (skipFirstSaveRef.current) {
+      skipFirstSaveRef.current = false;
+      return;
+    }
+    const delayMs = itemCount > 1000 ? 600 : 250;
     const timer = window.setTimeout(() => {
-      try {
-        if (typeof window.localStorage?.setItem === 'function') {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state.project));
+      void saveProjectToStorage(state.project, itemCount).then((res) => {
+        if (!res.ok && res.error) {
+          setStorageWarning(res.error);
+        } else {
+          setStorageWarning(null);
         }
-      } catch {
-        // Ignore storage quota errors
-      }
-    }, 250);
+      });
+    }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [state.project]);
+  }, [state.project, itemCount]);
 
   const setProject = useCallback(
     (project: GanttProject, pushHistory = true, resetFilter = true) =>
@@ -647,13 +690,17 @@ export function GanttProvider({ children }: { children: ReactNode }) {
   const redo = useCallback(() => dispatch({ type: 'REDO' }), []);
 
   const selectedItem = useMemo(
-    () => (state.selectedId ? findItemById(state.project.items, state.selectedId) : null),
-    [state.project.items, state.selectedId],
+    () => (state.selectedId ? (itemMap.get(state.selectedId) ?? null) : null),
+    [itemMap, state.selectedId],
   );
 
   const value = useMemo<GanttContextValue>(
     () => ({
       project: state.project,
+      itemMap,
+      itemCount,
+      metadataFields,
+      storageWarning,
       selectedId: state.selectedId,
       selectedItem,
       drawer: state.drawer,
@@ -694,6 +741,10 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     }),
     [
       state.project,
+      itemMap,
+      itemCount,
+      metadataFields,
+      storageWarning,
       state.selectedId,
       selectedItem,
       state.drawer,

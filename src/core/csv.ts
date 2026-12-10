@@ -1,5 +1,13 @@
-import { addDays, epochDayToIso, isValidIsoDate, maxIso, parseIsoToEpochDay, todayIso } from './dates';
-import { createItemId, wouldCreateCycle } from './tree';
+import {
+  addDays,
+  epochDayToIso,
+  isValidIsoDate,
+  maxIso,
+  parseIsoToEpochDay,
+  pickZoomForDateSpan,
+  todayIso,
+} from './dates';
+import { createItemId, wouldCreateCycleWithMap } from './tree';
 import {
   COLOR_TOKENS,
   DEFAULT_SETTINGS,
@@ -335,6 +343,8 @@ export function importProjectFromCsv(
   let groupCount = 0;
   let taskCount = 0;
   let milestoneCount = 0;
+  let minEpochDay = Infinity;
+  let maxEpochDay = -Infinity;
 
   const ensureGroup = (groupName: string, explicitColor?: ItemColor): GroupItem => {
     const key = groupName.toLowerCase();
@@ -411,11 +421,17 @@ export function importProjectFromCsv(
         warnings.push(`Row ${rowNum} ("${name}"): invalid or missing date, defaulted to today.`);
       }
       const id = makeUniqueId(rawId, 'ms');
+      const finalDate = parsedDate ?? fallbackDate;
+      const dEpoch = parseIsoToEpochDay(finalDate);
+      if (dEpoch !== null) {
+        if (dEpoch < minEpochDay) minEpochDay = dEpoch;
+        if (dEpoch > maxEpochDay) maxEpochDay = dEpoch;
+      }
       createdItem = {
         id,
         type: 'milestone',
         name,
-        date: parsedDate ?? fallbackDate,
+        date: finalDate,
         color: color ?? 'rose',
         icon,
         assignee,
@@ -441,6 +457,9 @@ export function importProjectFromCsv(
         );
         end = maxIso(start, end);
       }
+      const effEndEpoch = Math.max(sEpoch, eEpoch);
+      if (sEpoch < minEpochDay) minEpochDay = sEpoch;
+      if (effEndEpoch > maxEpochDay) maxEpochDay = effEndEpoch;
 
       const id = makeUniqueId(rawId, 'task');
       createdItem = {
@@ -472,7 +491,8 @@ export function importProjectFromCsv(
     if (rawGroup) {
       const parentTask = tasksByKey.get(rawGroup.toLowerCase());
       if (parentTask && parentTask.id !== createdItem.id) {
-        parentTask.children = [...(parentTask.children ?? []), createdItem];
+        if (!parentTask.children) parentTask.children = [createdItem];
+        else parentTask.children.push(createdItem);
       } else {
         const grp = ensureGroup(rawGroup);
         grp.children.push(createdItem);
@@ -491,7 +511,7 @@ export function importProjectFromCsv(
 
   // Second pass: resolve dependency references (by ID or exact task/milestone name)
   let dependencyCount = 0;
-  const itemById = new Map<string, TaskItem | MilestoneItem>();
+  const itemById = new Map<string, GanttItem>();
   const indexItems = (list: GanttItem[]) => {
     for (const it of list) {
       if (it.type === 'group') indexItems(it.children);
@@ -503,9 +523,14 @@ export function importProjectFromCsv(
   };
   indexItems(rootItems);
 
+  // Track which nodes already have at least one dependent. If `target.id` has no
+  // dependents yet, adding `matchedId -> target.id` (for matchedId !== target.id)
+  // cannot form a cycle — avoiding O(E^2) traversals on long forward chains.
+  const hasDependents = new Set<string>();
+
   for (const entry of pendingDeps) {
     const target = itemById.get(entry.itemId);
-    if (!target) continue;
+    if (!target || target.type === 'group') continue;
     const resolvedIds: string[] = [];
     for (const ref of entry.refs) {
       const matchedId = idLookup.get(ref.toLowerCase());
@@ -518,23 +543,33 @@ export function importProjectFromCsv(
         continue;
       }
       if (resolvedIds.includes(matchedId)) continue;
-      if (wouldCreateCycle(rootItems, matchedId, target.id)) {
+      const isCyclic =
+        matchedId === target.id ||
+        (hasDependents.has(target.id) &&
+          wouldCreateCycleWithMap(itemById, matchedId, target.id));
+      if (isCyclic) {
         warnings.push(`Row ${entry.rowNum}: skipped circular dependency on "${ref}".`);
         continue;
       }
       resolvedIds.push(matchedId);
-      // Temporarily attach so subsequent cycle checks see this edge
-      target.dependsOn = [...resolvedIds];
+      target.dependsOn = resolvedIds;
+      hasDependents.add(matchedId);
       dependencyCount += 1;
     }
   }
 
   const customColumns = customColEntries.map((c) => c.name);
+  const spanDays =
+    Number.isFinite(minEpochDay) && Number.isFinite(maxEpochDay)
+      ? Math.max(1, maxEpochDay - minEpochDay + 1)
+      : 30;
+  const autoZoom = pickZoomForDateSpan(spanDays);
   const project: GanttProject = {
     title: options.title?.trim() || 'Imported CSV Roadmap',
     subtitle: 'Imported from CSV spreadsheet',
     settings: {
       ...DEFAULT_SETTINGS,
+      zoom: autoZoom,
       visibleColumns: customColumns.slice(0, 3),
     },
     items: rootItems,

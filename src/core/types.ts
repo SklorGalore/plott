@@ -1,4 +1,4 @@
-export type ZoomLevel = 'day' | 'week' | 'month' | 'quarter';
+export type ZoomLevel = 'day' | 'week' | 'month' | 'quarter' | 'year' | 'decade';
 export type ThemeMode = 'light' | 'dark';
 export type PaletteId = 'editorial' | 'nordic' | 'monochrome' | 'studio';
 export type Density = 'comfortable' | 'compact';
@@ -182,6 +182,8 @@ export interface FlatRow {
   computedProgress: number | null;
   /** True if item is a group OR a task whose children roll up into a summary span */
   isSummary: boolean;
+  /** Precomputed O(1) indent eligibility (previous sibling exists and is not a milestone) */
+  canIndent: boolean;
 }
 
 export type ExportPreset = 'auto' | 'slide-16-9' | 'report' | 'compact';

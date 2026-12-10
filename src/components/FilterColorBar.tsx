@@ -13,7 +13,6 @@ import {
 import { CharmIcon, CharmPicker } from '@/components/CharmIcon';
 import {
   buildFieldColorMapping,
-  collectMetadataFields,
   hasActiveFilter,
   SORT_COL_NAME,
   SORT_COL_START,
@@ -21,6 +20,8 @@ import {
 import { getSwatch, PALETTES, THEME_TOKENS } from '@/core/themes';
 import { COLOR_TOKENS, normalizeHexColor, type ColorToken } from '@/core/types';
 import { useGanttStore } from '@/store/useGanttStore';
+
+const MAX_FILTER_VALUES_SHOWN = 100;
 
 interface FilterColorBarProps {
   totalLeafCount: number;
@@ -33,6 +34,7 @@ export function FilterColorBar({
 }: FilterColorBarProps) {
   const {
     project,
+    metadataFields: fields,
     filter,
     sort,
     setFilterQuery,
@@ -55,12 +57,8 @@ export function FilterColorBar({
   const [editingColorValue, setEditingColorValue] = useState<string | null>(null);
   const [newColDraft, setNewColDraft] = useState('');
   const [selectedFilterField, setSelectedFilterField] = useState<string>('');
+  const [filterValueSearch, setFilterValueSearch] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
-
-  const fields = useMemo(
-    () => collectMetadataFields(project.items, settings.visibleColumns),
-    [project.items, settings.visibleColumns],
-  );
 
   // Pick a sensible active field tab inside the Filter popover
   useEffect(() => {
@@ -286,7 +284,10 @@ export function FilterColorBar({
                     <button
                       key={f.name}
                       type="button"
-                      onClick={() => setSelectedFilterField(f.name)}
+                      onClick={() => {
+                        setSelectedFilterField(f.name);
+                        setFilterValueSearch('');
+                      }}
                       className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
                         selected
                           ? isDark
@@ -308,7 +309,7 @@ export function FilterColorBar({
                 })}
               </div>
 
-              {/* Right list of distinct values for selected field */}
+              {/* Right list of distinct values for selected field (searchable & capped for high-cardinality cols) */}
               <div className="flex-1 min-w-0 max-h-56 overflow-y-auto space-y-0.5">
                 <div className="text-[10px] font-semibold uppercase tracking-wider opacity-50 px-1.5 pb-1">
                   Values
@@ -323,32 +324,74 @@ export function FilterColorBar({
                     );
                   }
                   const chosen = filter.fields[info.name] ?? [];
-                  return info.values.map((val) => {
-                    const checked = chosen.includes(val);
-                    return (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => toggleFilterValue(info.name, val)}
-                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
-                          isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-zinc-100'
-                        }`}
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 ${
-                            checked
-                              ? 'bg-indigo-600 border-indigo-600 text-white'
-                              : isDark
-                                ? 'border-zinc-600'
-                                : 'border-zinc-300'
-                          }`}
-                        >
-                          {checked && <Check className="w-2.5 h-2.5" />}
-                        </span>
-                        <span className="truncate">{val}</span>
-                      </button>
-                    );
-                  });
+                  const chosenSet = new Set(chosen);
+                  const q = filterValueSearch.trim().toLowerCase();
+                  const filteredValues = q
+                    ? info.values.filter((v) => v.toLowerCase().includes(q))
+                    : info.values;
+                  // Keep selected values visible at top, then fill up to MAX_FILTER_VALUES_SHOWN
+                  const shownValues: string[] = [];
+                  for (const v of filteredValues) {
+                    if (chosenSet.has(v)) shownValues.push(v);
+                    if (shownValues.length >= MAX_FILTER_VALUES_SHOWN) break;
+                  }
+                  for (const v of filteredValues) {
+                    if (shownValues.length >= MAX_FILTER_VALUES_SHOWN) break;
+                    if (!chosenSet.has(v)) shownValues.push(v);
+                  }
+                  const truncatedCount = filteredValues.length - shownValues.length;
+
+                  return (
+                    <>
+                      {info.values.length > 30 && (
+                        <div className="px-1 pb-1.5">
+                          <input
+                            type="text"
+                            aria-label={`Search ${info.name} values`}
+                            value={filterValueSearch}
+                            onChange={(e) => setFilterValueSearch(e.target.value)}
+                            placeholder={`Search ${info.values.length.toLocaleString()} values…`}
+                            className={`w-full px-2 py-1 rounded-md border text-[11px] focus:outline-none ${
+                              isDark
+                                ? 'bg-[#090B0E] border-[#252D3C] text-zinc-100 placeholder:text-zinc-500'
+                                : 'bg-white border-zinc-200 text-zinc-900 placeholder:text-zinc-400'
+                            }`}
+                          />
+                        </div>
+                      )}
+                      {shownValues.map((val) => {
+                        const checked = chosenSet.has(val);
+                        return (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => toggleFilterValue(info.name, val)}
+                            className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                              isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-zinc-100'
+                            }`}
+                          >
+                            <span
+                              className={`w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 ${
+                                checked
+                                  ? 'bg-indigo-600 border-indigo-600 text-white'
+                                  : isDark
+                                    ? 'border-zinc-600'
+                                    : 'border-zinc-300'
+                              }`}
+                            >
+                              {checked && <Check className="w-2.5 h-2.5" />}
+                            </span>
+                            <span className="truncate">{val}</span>
+                          </button>
+                        );
+                      })}
+                      {truncatedCount > 0 && (
+                        <p className="text-[10.5px] opacity-55 px-2 py-1 tabular-nums">
+                          +{truncatedCount.toLocaleString()} more — type above to narrow
+                        </p>
+                      )}
+                    </>
+                  );
                 })()}
               </div>
             </div>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -10,13 +11,19 @@ import {
   X,
 } from 'lucide-react';
 import { useIconCacheVersion } from '@/components/CharmIcon';
-import { copySvgToClipboard, downloadPng, downloadSvg } from '@/core/export';
+import {
+  copySvgToClipboard,
+  downloadPng,
+  downloadSvg,
+  exceedsPngCanvasLimit,
+} from '@/core/export';
 import { preloadIconsForProject } from '@/core/icons';
 import { hasActiveFilter } from '@/core/metadata';
 import {
   EXPORT_PRESETS,
   getSvgDimensions,
-  renderExportPages,
+  planExportPages,
+  renderExportPage,
 } from '@/core/renderSvg';
 import {
   DEFAULT_EXPORT_OPTIONS,
@@ -30,7 +37,7 @@ import { useGanttStore } from '@/store/useGanttStore';
 const PRESET_ORDER: ExportPreset[] = ['slide-16-9', 'report', 'compact', 'auto'];
 
 export function ExportModal() {
-  const { project, filter, sort, drawer, setDrawer } = useGanttStore();
+  const { project, metadataFields, filter, sort, drawer, setDrawer } = useGanttStore();
   const isDark = project.settings.theme === 'dark';
 
   const [options, setOptions] = useState<ExportOptions>({
@@ -46,6 +53,7 @@ export function ExportModal() {
   const [pageIdx, setPageIdx] = useState(0);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const iconVersion = useIconCacheVersion();
 
   useEffect(() => {
@@ -59,32 +67,62 @@ export function ExportModal() {
     () => ({
       filter: filterActive && options.useActiveFilter ? filter : undefined,
       sort,
+      metadataFields,
     }),
-    [filterActive, options.useActiveFilter, filter, sort],
+    [filterActive, options.useActiveFilter, filter, sort, metadataFields],
   );
 
-  const pages = useMemo(
-    () => (drawer === 'export' ? renderExportPages(project, options, layoutOpts) : []),
-    [drawer, project, options, layoutOpts, iconVersion],
+  // Plan once (single layout & metadata pass), then lazily render ONLY the active page
+  const plan = useMemo(
+    () => (drawer === 'export' ? planExportPages(project, options, layoutOpts) : null),
+    [drawer, project, options, layoutOpts],
   );
+
+  const pageCount = plan?.pageCount ?? 0;
 
   useEffect(() => {
-    if (pageIdx >= pages.length && pages.length > 0) {
+    if (pageIdx >= pageCount && pageCount > 0) {
       setPageIdx(0);
     }
-  }, [pageIdx, pages.length]);
+  }, [pageIdx, pageCount]);
 
-  const activeSvg = pages[pageIdx] ?? pages[0] ?? '';
+  const safePageIdx = pageCount > 0 ? Math.min(pageIdx, pageCount - 1) : 0;
+
+  const activeSvg = useMemo(
+    () => (plan ? renderExportPage(plan, safePageIdx) : ''),
+    [plan, safePageIdx, iconVersion],
+  );
 
   const dims = useMemo(
     () => (activeSvg ? getSvgDimensions(activeSvg) : null),
     [activeSvg],
   );
 
+  const pngTooLarge =
+    options.format === 'png' &&
+    dims !== null &&
+    exceedsPngCanvasLimit(dims.width, dims.height, options.scale);
+
+  // Use Blob object URLs when available (avoids multi-MB encodeURIComponent overhead)
   const previewUrl = useMemo(() => {
     if (!activeSvg) return '';
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const blob = new Blob([activeSvg], { type: 'image/svg+xml;charset=utf-8' });
+      return URL.createObjectURL(blob);
+    }
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(activeSvg)}`;
   }, [activeSvg]);
+
+  useEffect(() => {
+    if (
+      previewUrl &&
+      previewUrl.startsWith('blob:') &&
+      typeof URL !== 'undefined' &&
+      typeof URL.revokeObjectURL === 'function'
+    ) {
+      return () => URL.revokeObjectURL(previewUrl);
+    }
+  }, [previewUrl]);
 
   if (drawer !== 'export') return null;
 
@@ -104,20 +142,23 @@ export function ExportModal() {
 
   const handleDownload = async (onlyCurrentPage = false) => {
     setBusy(true);
+    setExportError(null);
     try {
-      const targetPage = onlyCurrentPage ? pageIdx : undefined;
+      const targetPage = onlyCurrentPage ? safePageIdx : undefined;
       if (options.format === 'svg') {
         await downloadSvg(project, options, layoutOpts, targetPage);
       } else {
         await downloadPng(project, options, layoutOpts, targetPage);
       }
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Export failed.');
     } finally {
       setBusy(false);
     }
   };
 
   const handleCopySvg = async () => {
-    await copySvgToClipboard(project, options, layoutOpts, pageIdx);
+    await copySvgToClipboard(project, options, layoutOpts, safePageIdx);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
@@ -189,7 +230,7 @@ export function ExportModal() {
 
             {/* Slide pagination controls + exact dimensions badge */}
             <div className="flex flex-wrap items-center justify-center gap-2">
-              {pages.length > 1 && (
+              {pageCount > 1 && (
                 <div
                   className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-full border text-xs font-medium ${
                     isDark
@@ -199,7 +240,7 @@ export function ExportModal() {
                 >
                   <button
                     type="button"
-                    disabled={pageIdx === 0}
+                    disabled={safePageIdx === 0}
                     onClick={() => setPageIdx((i) => Math.max(0, i - 1))}
                     aria-label="Previous slide"
                     className="p-0.5 rounded-full hover:bg-current/10 disabled:opacity-30 cursor-pointer"
@@ -207,12 +248,12 @@ export function ExportModal() {
                     <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
                   <span className="px-2 tabular-nums text-[11px] font-semibold">
-                    Slide {pageIdx + 1} of {pages.length}
+                    Slide {safePageIdx + 1} of {pageCount}
                   </span>
                   <button
                     type="button"
-                    disabled={pageIdx >= pages.length - 1}
-                    onClick={() => setPageIdx((i) => Math.min(pages.length - 1, i + 1))}
+                    disabled={safePageIdx >= pageCount - 1}
+                    onClick={() => setPageIdx((i) => Math.min(pageCount - 1, i + 1))}
                     aria-label="Next slide"
                     className="p-0.5 rounded-full hover:bg-current/10 disabled:opacity-30 cursor-pointer"
                   >
@@ -546,45 +587,64 @@ export function ExportModal() {
               )}
             </div>
 
+            {/* PNG Canvas Limit Warning / Error */}
+            {(pngTooLarge || exportError) && (
+              <div
+                className={`rounded-xl border px-3 py-2 text-[11px] flex items-start gap-2 leading-snug ${
+                  isDark
+                    ? 'bg-amber-950/35 border-amber-500/35 text-amber-200'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" />
+                <span>
+                  {exportError ??
+                    'Selected PNG resolution exceeds browser canvas limits. Switch to SVG Vector, 1x scale, or paginated 16:9 slides.'}
+                </span>
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="pt-2 space-y-2">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || pngTooLarge}
                 onClick={() => void handleDownload(false)}
-                className={`w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                  isDark
-                    ? 'bg-indigo-500 hover:bg-indigo-400 text-white'
-                    : 'bg-zinc-900 hover:bg-zinc-800 text-white'
+                className={`w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-semibold transition-colors ${
+                  busy || pngTooLarge
+                    ? 'opacity-45 cursor-not-allowed bg-zinc-500 text-white'
+                    : isDark
+                      ? 'bg-indigo-500 hover:bg-indigo-400 text-white cursor-pointer'
+                      : 'bg-zinc-900 hover:bg-zinc-800 text-white cursor-pointer'
                 }`}
               >
                 <Download className="w-4 h-4" />
                 <span>
                   {busy
                     ? 'Rendering…'
-                    : pages.length > 1
+                    : pageCount > 1
                       ? options.format === 'svg'
-                        ? `Download All ${pages.length} Slides (.svg)`
-                        : `Download All ${pages.length} Slides (.png ${options.scale}x)`
+                        ? `Download All ${pageCount} Slides (.svg)`
+                        : `Download All ${pageCount} Slides (.png ${options.scale}x)`
                       : options.format === 'svg'
                         ? 'Download .svg'
                         : `Download .png (${options.scale}x)`}
                 </span>
               </button>
 
-              {pages.length > 1 && (
+              {pageCount > 1 && (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || pngTooLarge}
                   onClick={() => void handleDownload(true)}
-                  className={`w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                  className={`w-full inline-flex items-center justify-center gap-2 py-2 px-4 rounded-xl text-xs font-medium border transition-colors cursor-pointer disabled:opacity-45 ${
                     isDark
                       ? 'border-[#252D3C] hover:bg-white/[0.06] text-zinc-200'
                       : 'border-zinc-200 hover:bg-zinc-100 text-zinc-700'
                   }`}
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Download Slide {pageIdx + 1} Only</span>
+                  <span>Download Slide {safePageIdx + 1} Only</span>
                 </button>
               )}
 
@@ -606,8 +666,8 @@ export function ExportModal() {
                   <>
                     <Copy className="w-3.5 h-3.5" />
                     <span>
-                      {pages.length > 1
-                        ? `Copy Slide ${pageIdx + 1} SVG for PowerPoint`
+                      {pageCount > 1
+                        ? `Copy Slide ${safePageIdx + 1} SVG for PowerPoint`
                         : 'Copy SVG for PowerPoint / Figma'}
                     </span>
                   </>

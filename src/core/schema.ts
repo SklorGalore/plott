@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { epochDayToIso, isValidIsoDate, parseIsoToEpochDay } from './dates';
+import { epochDayToIso, isValidIsoDate } from './dates';
 import { createItemId } from './tree';
 import {
   DEFAULT_SETTINGS,
@@ -66,7 +66,7 @@ const settingsSchema = z
   .object({
     theme: z.enum(['light', 'dark']).optional(),
     palette: z.enum(['editorial', 'nordic', 'monochrome', 'studio']).optional(),
-    zoom: z.enum(['day', 'week', 'month', 'quarter']).optional(),
+    zoom: z.enum(['day', 'week', 'month', 'quarter', 'year', 'decade']).optional(),
     density: z.enum(['comfortable', 'compact']).optional(),
     showWeekends: z.boolean().optional(),
     showToday: z.boolean().optional(),
@@ -134,16 +134,12 @@ const rawItemSchema: z.ZodType<GanttItem> = z.lazy(() =>
       rawMilestoneSchema,
     ])
     .superRefine((item, ctx) => {
-      if (item.type === 'task') {
-        const s = parseIsoToEpochDay(item.start);
-        const e = parseIsoToEpochDay(item.end);
-        if (s !== null && e !== null && e < s) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ['end'],
-            message: `End date (${item.end}) must be on or after start date (${item.start})`,
-          });
-        }
+      if (item.type === 'task' && item.end < item.start) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['end'],
+          message: `End date (${item.end}) must be on or after start date (${item.start})`,
+        });
       }
     }),
 ) as unknown as z.ZodType<GanttItem>;

@@ -26,6 +26,8 @@ const ZOOM_OPTIONS: { id: ZoomLevel; label: string }[] = [
   { id: 'week', label: 'Week' },
   { id: 'month', label: 'Month' },
   { id: 'quarter', label: 'Quarter' },
+  { id: 'year', label: 'Year' },
+  { id: 'decade', label: 'Decade' },
 ];
 
 export function TopBar({ onScrollToToday }: TopBarProps) {

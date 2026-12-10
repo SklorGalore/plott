@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeDrawer } from '@/components/CodeDrawer';
 import { CsvImportModal } from '@/components/CsvImportModal';
 import { ExportModal } from '@/components/ExportModal';
@@ -11,10 +11,13 @@ import { preloadIconsForProject } from '@/core/icons';
 import { computeChartLayout } from '@/core/layout';
 import { THEME_TOKENS } from '@/core/themes';
 import { GanttProvider, useGanttStore } from '@/store/useGanttStore';
+import { createHoverStore, createVerticalScrollStore } from '@/store/useHoverStore';
 
 function Workspace() {
   const {
     project,
+    metadataFields,
+    storageWarning,
     filter,
     sort,
     selectedId,
@@ -30,15 +33,24 @@ function Workspace() {
     typeof window !== 'undefined' ? Math.max(960, window.innerWidth - 310) : 1200,
   );
 
+  // Defer rapid search query typing so input stays responsive on 4,000+ entries
+  const deferredQuery = useDeferredValue(filter.query);
+  const deferredFilter = useMemo(
+    () =>
+      deferredQuery === filter.query ? filter : { ...filter, query: deferredQuery },
+    [filter, deferredQuery],
+  );
+
   const layout = useMemo(
     () =>
       computeChartLayout(project, {
-        filter,
+        filter: deferredFilter,
         sort,
+        metadataFields,
         // Always fill the full right pane edge-to-edge plus comfortable future drag room
         minTimelineWidth: timelineViewportWidth + 240,
       }),
-    [project, filter, sort, timelineViewportWidth],
+    [project, deferredFilter, sort, metadataFields, timelineViewportWidth],
   );
   const theme = THEME_TOKENS[project.settings.theme];
 
@@ -52,7 +64,9 @@ function Workspace() {
   const [sidebarWidth, setSidebarWidth] = useState(310);
   const effectiveSidebarWidth = Math.max(sidebarWidth, Math.min(680, minSidebarForCols));
 
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  // Isolated external stores so row hover & vertical scroll NEVER re-render Workspace
+  const hoverStore = useMemo(() => createHoverStore(), []);
+  const scrollStore = useMemo(() => createVerticalScrollStore(), []);
 
   const sidebarScrollRef = useRef<HTMLDivElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
@@ -77,26 +91,30 @@ function Workspace() {
 
   // Synchronized vertical scroll between sidebar and timeline
   const handleSidebarScroll = useCallback(() => {
+    const top = sidebarScrollRef.current?.scrollTop ?? 0;
+    scrollStore.set(top);
     if (syncingScrollRef.current === 'timeline') return;
     syncingScrollRef.current = 'sidebar';
-    if (sidebarScrollRef.current && timelineScrollRef.current) {
-      timelineScrollRef.current.scrollTop = sidebarScrollRef.current.scrollTop;
+    if (timelineScrollRef.current && timelineScrollRef.current.scrollTop !== top) {
+      timelineScrollRef.current.scrollTop = top;
     }
     requestAnimationFrame(() => {
       syncingScrollRef.current = 'none';
     });
-  }, []);
+  }, [scrollStore]);
 
   const handleTimelineScroll = useCallback(() => {
+    const top = timelineScrollRef.current?.scrollTop ?? 0;
+    scrollStore.set(top);
     if (syncingScrollRef.current === 'sidebar') return;
     syncingScrollRef.current = 'timeline';
-    if (sidebarScrollRef.current && timelineScrollRef.current) {
-      sidebarScrollRef.current.scrollTop = timelineScrollRef.current.scrollTop;
+    if (sidebarScrollRef.current && sidebarScrollRef.current.scrollTop !== top) {
+      sidebarScrollRef.current.scrollTop = top;
     }
     requestAnimationFrame(() => {
       syncingScrollRef.current = 'none';
     });
-  }, []);
+  }, [scrollStore]);
 
   // Scroll to Today smoothly
   const scrollToToday = useCallback(() => {
@@ -175,6 +193,11 @@ function Workspace() {
       style={{ backgroundColor: theme.canvasBg, color: theme.textPrimary }}
     >
       <TopBar onScrollToToday={scrollToToday} />
+      {storageWarning && (
+        <div className="px-4 py-1.5 text-[11px] bg-amber-500/15 border-b border-amber-500/30 text-amber-700 dark:text-amber-200 flex items-center justify-between gap-2 shrink-0">
+          <span>Auto-save warning: {storageWarning}</span>
+        </div>
+      )}
       <FilterColorBar
         totalLeafCount={layout.totalLeafCount}
         matchedLeafCount={layout.matchedLeafCount}
@@ -186,8 +209,8 @@ function Workspace() {
           width={effectiveSidebarWidth}
           scrollRef={sidebarScrollRef}
           onScroll={handleSidebarScroll}
-          hoveredId={hoveredId}
-          onHoverId={setHoveredId}
+          hoverStore={hoverStore}
+          scrollStore={scrollStore}
         />
 
         {/* Resizable splitter handle */}
@@ -201,8 +224,8 @@ function Workspace() {
           layout={layout}
           scrollRef={timelineScrollRef}
           onScroll={handleTimelineScroll}
-          hoveredId={hoveredId}
-          onHoverId={setHoveredId}
+          hoverStore={hoverStore}
+          scrollStore={scrollStore}
         />
 
         <InspectorPanel />

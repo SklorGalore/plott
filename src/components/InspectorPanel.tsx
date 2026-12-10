@@ -2,10 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Copy, GitBranch, Plus, Sparkles, Tag, Trash2, X } from 'lucide-react';
 import { CharmPicker } from '@/components/CharmIcon';
 import { addDays, inclusiveDurationDays, isValidIsoDate, maxIso } from '@/core/dates';
-import { ASSIGNEE_FIELD, collectMetadataFields } from '@/core/metadata';
+import { ASSIGNEE_FIELD } from '@/core/metadata';
 import { getSwatch, PALETTES, THEME_TOKENS } from '@/core/themes';
 import {
-  collectItemMap,
   createDefaultTask,
   getDependencyCandidates,
 } from '@/core/tree';
@@ -18,9 +17,14 @@ import {
 } from '@/core/types';
 import { useGanttStore } from '@/store/useGanttStore';
 
+const MAX_DEP_OPTIONS = 150;
+const MAX_DATALIST_OPTIONS = 100;
+
 export function InspectorPanel() {
   const {
     project,
+    itemMap,
+    metadataFields,
     selectedItem,
     selectItem,
     updateItem,
@@ -36,13 +40,11 @@ export function InspectorPanel() {
   const [hexDraft, setHexDraft] = useState('#6366F1');
   const [newFieldKey, setNewFieldKey] = useState('');
   const [newFieldVal, setNewFieldVal] = useState('');
+  const [depSearch, setDepSearch] = useState('');
 
   const projectFields = useMemo(
-    () =>
-      collectMetadataFields(project.items, project.settings.visibleColumns).filter(
-        (f) => !f.isBuiltIn || f.name !== ASSIGNEE_FIELD,
-      ),
-    [project.items, project.settings.visibleColumns],
+    () => metadataFields.filter((f) => !f.isBuiltIn || f.name !== ASSIGNEE_FIELD),
+    [metadataFields],
   );
 
   const resolvedSwatch = useMemo(() => {
@@ -53,6 +55,7 @@ export function InspectorPanel() {
 
   useEffect(() => {
     if (!selectedItem) return;
+    setDepSearch('');
     if (selectedItem.color && isHexColor(selectedItem.color)) {
       setHexDraft(normalizeHexColor(selectedItem.color) ?? '#6366F1');
     } else if (resolvedSwatch) {
@@ -60,11 +63,23 @@ export function InspectorPanel() {
     }
   }, [selectedItem?.id, selectedItem?.color, resolvedSwatch?.bar]);
 
-  const itemMap = useMemo(() => collectItemMap(project.items), [project.items]);
   const depCandidates = useMemo(() => {
     if (!selectedItem || selectedItem.type === 'group') return [];
-    return getDependencyCandidates(project.items, selectedItem.id);
-  }, [project.items, selectedItem]);
+    return getDependencyCandidates(project.items, selectedItem.id, itemMap);
+  }, [project.items, selectedItem, itemMap]);
+
+  const visibleDepCandidates = useMemo(() => {
+    const q = depSearch.trim().toLowerCase();
+    if (!q) return depCandidates.slice(0, MAX_DEP_OPTIONS);
+    const out: typeof depCandidates = [];
+    for (const c of depCandidates) {
+      if (c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q)) {
+        out.push(c);
+        if (out.length >= MAX_DEP_OPTIONS) break;
+      }
+    }
+    return out;
+  }, [depCandidates, depSearch]);
 
   if (!selectedItem) return null;
 
@@ -434,6 +449,17 @@ export function InspectorPanel() {
               </div>
             )}
 
+            {depCandidates.length > MAX_DEP_OPTIONS && (
+              <input
+                type="text"
+                aria-label="Filter predecessor candidates"
+                value={depSearch}
+                onChange={(e) => setDepSearch(e.target.value)}
+                placeholder={`Filter ${depCandidates.length.toLocaleString()} predecessors…`}
+                className={`${inputCls} mb-1.5`}
+              />
+            )}
+
             <select
               aria-label="Add dependency"
               value=""
@@ -442,15 +468,17 @@ export function InspectorPanel() {
                   addDependency(e.target.value, selectedItem.id);
                 }
               }}
-              disabled={depCandidates.length === 0}
+              disabled={visibleDepCandidates.length === 0}
               className={`${inputCls} cursor-pointer disabled:opacity-45`}
             >
               <option value="">
-                {depCandidates.length > 0
-                  ? '+ Add predecessor…'
+                {visibleDepCandidates.length > 0
+                  ? depCandidates.length > MAX_DEP_OPTIONS && !depSearch.trim()
+                    ? `+ Add predecessor (first ${MAX_DEP_OPTIONS} of ${depCandidates.length.toLocaleString()})…`
+                    : '+ Add predecessor…'
                   : 'No available predecessors'}
               </option>
-              {depCandidates.map((c) => (
+              {visibleDepCandidates.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.type === 'milestone' ? '◆ ' : ''}
                   {c.name}
@@ -495,7 +523,16 @@ export function InspectorPanel() {
                       className={`${inputCls} flex-1 min-w-0`}
                     />
                     <datalist id={listId}>
-                      {field.values.map((opt) => (
+                      {(field.values.length <= MAX_DATALIST_OPTIONS
+                        ? field.values
+                        : val.trim()
+                          ? field.values
+                              .filter((opt) =>
+                                opt.toLowerCase().includes(val.trim().toLowerCase()),
+                              )
+                              .slice(0, MAX_DATALIST_OPTIONS)
+                          : field.values.slice(0, MAX_DATALIST_OPTIONS)
+                      ).map((opt) => (
                         <option key={opt} value={opt} />
                       ))}
                     </datalist>

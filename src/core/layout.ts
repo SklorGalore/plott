@@ -1,4 +1,5 @@
 import {
+  epochDayToParts,
   generateTimelineTicks,
   isWeekendEpochDay,
   parseIsoToEpochDay,
@@ -10,6 +11,7 @@ import {
   createIconResolver,
   filterProjectItems,
   sortProjectItems,
+  type MetadataFieldInfo,
 } from './metadata';
 import { flattenVisibleRows, getProjectDateBounds } from './tree';
 import type {
@@ -27,6 +29,8 @@ export const DAY_WIDTH_BY_ZOOM: Record<ZoomLevel, number> = {
   week: 19,
   month: 7.5,
   quarter: 3.2,
+  year: 0.6,
+  decade: 0.16,
 };
 
 export interface WeekendBand {
@@ -93,6 +97,8 @@ export interface ChartLayout {
   gridLines: GridLine[];
   todayX: number | null;
   todayIso: string;
+  /** True when the timeline spans more than one calendar year */
+  spansMultipleYears: boolean;
 }
 
 export interface LayoutOptions {
@@ -120,6 +126,10 @@ export interface LayoutOptions {
   filter?: FilterState;
   /** Optional active column sort state */
   sort?: SortState | null;
+  /** Optional precomputed metadata fields to avoid redundant full-tree scans */
+  metadataFields?: MetadataFieldInfo[];
+  /** Skip filtering/sorting/flattening when `rowsOverride` & `boundsOverride` are provided */
+  skipFilterAndSort?: boolean;
 }
 
 /**
@@ -129,7 +139,9 @@ export function pickBestTickZoom(dayWidth: number): ZoomLevel {
   if (dayWidth >= 24) return 'day';
   if (dayWidth >= 9.5) return 'week';
   if (dayWidth >= 3.4) return 'month';
-  return 'quarter';
+  if (dayWidth >= 0.9) return 'quarter';
+  if (dayWidth >= 0.22) return 'year';
+  return 'decade';
 }
 
 /**
@@ -316,20 +328,38 @@ export function computeChartLayout(
   options: LayoutOptions = {},
 ): ChartLayout {
   const { settings, items } = project;
-  const filtered = filterProjectItems(items, options.filter);
-  const sortedItems = sortProjectItems(filtered.items, options.sort);
-  const colorResolver = createColorResolver(project);
-  const iconResolver = createIconResolver(project);
-  const rows =
-    options.rowsOverride ??
-    flattenVisibleRows(sortedItems, 'indigo', colorResolver, iconResolver);
-  const rawBounds =
-    options.boundsOverride ??
-    getProjectDateBounds(
-      filtered.items.length > 0 ? filtered.items : items,
-      settings.zoom,
-      Boolean(options.tightBounds),
-    );
+  let rows: FlatRow[];
+  let totalLeafCount = 0;
+  let matchedLeafCount = 0;
+  let rawBounds: { startDay: number; endDay: number };
+
+  if (options.rowsOverride && options.skipFilterAndSort) {
+    rows = options.rowsOverride;
+    totalLeafCount = rows.length;
+    matchedLeafCount = rows.length;
+    rawBounds =
+      options.boundsOverride ??
+      getProjectDateBounds(items, settings.zoom, Boolean(options.tightBounds));
+  } else {
+    const filtered = filterProjectItems(items, options.filter);
+    totalLeafCount = filtered.totalLeafCount;
+    matchedLeafCount = filtered.matchedLeafCount;
+    if (options.rowsOverride) {
+      rows = options.rowsOverride;
+    } else {
+      const sortedItems = sortProjectItems(filtered.items, options.sort);
+      const colorResolver = createColorResolver(project, options.metadataFields);
+      const iconResolver = createIconResolver(project);
+      rows = flattenVisibleRows(sortedItems, 'indigo', colorResolver, iconResolver);
+    }
+    rawBounds =
+      options.boundsOverride ??
+      getProjectDateBounds(
+        filtered.items.length > 0 ? filtered.items : items,
+        settings.zoom,
+        Boolean(options.tightBounds),
+      );
+  }
   const dayWidth = options.dayWidthOverride ?? DAY_WIDTH_BY_ZOOM[settings.zoom];
   const axisZoom = options.axisZoomOverride ?? settings.zoom;
   const effectiveDensity = options.densityOverride ?? settings.density;
@@ -604,12 +634,15 @@ export function computeChartLayout(
     }
   }
 
+  const spansMultipleYears =
+    epochDayToParts(startDay).year !== epochDayToParts(Math.max(startDay, endDay - 1)).year;
+
   return {
     rows,
     rowGeometries,
     dependencyEdges,
-    totalLeafCount: filtered.totalLeafCount,
-    matchedLeafCount: filtered.matchedLeafCount,
+    totalLeafCount,
+    matchedLeafCount,
     startDay,
     endDay,
     totalDays,
@@ -625,5 +658,6 @@ export function computeChartLayout(
     gridLines,
     todayX,
     todayIso: resolvedTodayIso,
+    spansMultipleYears,
   };
 }

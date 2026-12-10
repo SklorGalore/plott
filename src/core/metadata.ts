@@ -16,6 +16,11 @@ export const ASSIGNEE_FIELD = 'Assignee';
 export const SORT_COL_NAME = '__name__';
 export const SORT_COL_START = '__start__';
 
+const NATURAL_COLLATOR = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: 'base',
+});
+
 export interface MetadataFieldInfo {
   name: string;
   values: string[];
@@ -86,18 +91,14 @@ export function collectMetadataFields(
 
   const result: MetadataFieldInfo[] = orderedKeys.map((name) => ({
     name,
-    values: Array.from(valueSets.get(name)!).sort((a, b) =>
-      a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
-    ),
+    values: Array.from(valueSets.get(name)!).sort(NATURAL_COLLATOR.compare),
   }));
 
   // Expose built-in Assignee field if not already defined as a custom meta column
   if (hasAnyAssignee && !valueSets.has(ASSIGNEE_FIELD)) {
     result.push({
       name: ASSIGNEE_FIELD,
-      values: Array.from(assigneeValues).sort((a, b) =>
-        a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }),
-      ),
+      values: Array.from(assigneeValues).sort(NATURAL_COLLATOR.compare),
       isBuiltIn: true,
     });
   }
@@ -178,11 +179,14 @@ export function buildFieldColorMapping(
 
 export function createColorResolver(
   project: GanttProject,
+  precomputedFields?: MetadataFieldInfo[],
 ): ((item: GanttItem, inherited: ItemColor) => ItemColor) | undefined {
   const field = project.settings.colorByField;
   if (!field) return undefined;
 
-  const fields = collectMetadataFields(project.items, project.settings.visibleColumns);
+  const fields =
+    precomputedFields ??
+    collectMetadataFields(project.items, project.settings.visibleColumns);
   const info = fields.find((f) => f.name === field);
   const mapping = buildFieldColorMapping(
     field,
@@ -238,27 +242,45 @@ export function hasActiveFilter(filter?: FilterState): boolean {
   return Object.values(filter.fields).some((vals) => vals.length > 0);
 }
 
-function itemMatchesFilter(item: GanttItem, filter: FilterState): boolean {
-  const q = filter.query.trim().toLowerCase();
-  if (q) {
-    const haystacks: string[] = [item.name];
-    if (item.type !== 'group') {
-      if (item.assignee) haystacks.push(item.assignee);
-      if (item.notes) haystacks.push(item.notes);
+interface PreparedFilter {
+  query: string;
+  fieldEntries: [string, Set<string>][];
+}
+
+function prepareFilter(filter: FilterState): PreparedFilter {
+  const query = filter.query.trim().toLowerCase();
+  const fieldEntries: [string, Set<string>][] = [];
+  for (const [field, allowed] of Object.entries(filter.fields)) {
+    if (allowed && allowed.length > 0) {
+      fieldEntries.push([field, new Set(allowed)]);
     }
-    if (item.meta) {
+  }
+  return { query, fieldEntries };
+}
+
+function itemMatchesPreparedFilter(item: GanttItem, prepared: PreparedFilter): boolean {
+  const { query: q, fieldEntries } = prepared;
+  if (q) {
+    let matchedQuery = item.name.toLowerCase().includes(q);
+    if (!matchedQuery && item.type !== 'group') {
+      if (item.assignee && item.assignee.toLowerCase().includes(q)) matchedQuery = true;
+      else if (item.notes && item.notes.toLowerCase().includes(q)) matchedQuery = true;
+    }
+    if (!matchedQuery && item.meta) {
       for (const [k, v] of Object.entries(item.meta)) {
-        haystacks.push(k, v);
+        if (k.toLowerCase().includes(q) || v.toLowerCase().includes(q)) {
+          matchedQuery = true;
+          break;
+        }
       }
     }
-    const matchedQuery = haystacks.some((h) => h.toLowerCase().includes(q));
     if (!matchedQuery) return false;
   }
 
-  for (const [field, allowed] of Object.entries(filter.fields)) {
-    if (!allowed || allowed.length === 0) continue;
+  for (let i = 0; i < fieldEntries.length; i++) {
+    const [field, allowedSet] = fieldEntries[i];
     const val = getItemFieldValue(item, field);
-    if (!val || !allowed.includes(val)) {
+    if (!val || !allowedSet.has(val)) {
       return false;
     }
   }
@@ -301,7 +323,7 @@ export function filterProjectItems(
   if (!active || !filter) {
     return { items, totalLeafCount, matchedLeafCount: totalLeafCount };
   }
-  const activeFilter: FilterState = filter;
+  const preparedFilter = prepareFilter(filter);
 
   function prune(list: GanttItem[], inheritedMeta?: Record<string, string>): GanttItem[] {
     const kept: GanttItem[] = [];
@@ -326,14 +348,14 @@ export function filterProjectItems(
         const filteredChildren = prune(item.children, mergedMeta);
         if (filteredChildren.length > 0) {
           kept.push({ ...item, children: filteredChildren });
-        } else if (itemMatchesFilter(itemWithInheritedMeta, activeFilter)) {
+        } else if (itemMatchesPreparedFilter(itemWithInheritedMeta, preparedFilter)) {
           matchedLeafCount += 1;
           kept.push({ ...item, children: [] });
         }
         continue;
       }
 
-      if (itemMatchesFilter(itemWithInheritedMeta, activeFilter)) {
+      if (itemMatchesPreparedFilter(itemWithInheritedMeta, preparedFilter)) {
         matchedLeafCount += 1;
         kept.push(item);
       }
@@ -385,27 +407,45 @@ export function compareSortValues(
     return (aNum - bNum) * mult;
   }
 
-  return aStr.localeCompare(bStr, undefined, { numeric: true, sensitivity: 'base' }) * mult;
+  return NATURAL_COLLATOR.compare(aStr, bStr) * mult;
 }
 
-function earliestEpochDay(item: GanttItem): number | null {
-  if (item.type === 'milestone') return parseIsoToEpochDay(item.date);
-  if (item.type === 'task') {
+function earliestEpochDayMemo(
+  item: GanttItem,
+  cache: Map<string, number | null>,
+): number | null {
+  const cached = cache.get(item.id);
+  if (cached !== undefined) return cached;
+  let result: number | null = null;
+  if (item.type === 'milestone') {
+    result = parseIsoToEpochDay(item.date);
+  } else if (item.type === 'task') {
     let min = parseIsoToEpochDay(item.start);
     if (item.children) {
       for (const c of item.children) {
-        const cd = earliestEpochDay(c);
+        const cd = earliestEpochDayMemo(c, cache);
         if (cd !== null && (min === null || cd < min)) min = cd;
       }
     }
-    return min;
+    result = min;
+  } else {
+    let min: number | null = null;
+    for (const c of item.children) {
+      const cd = earliestEpochDayMemo(c, cache);
+      if (cd !== null && (min === null || cd < min)) min = cd;
+    }
+    result = min;
   }
-  let min: number | null = null;
-  for (const c of item.children) {
-    const cd = earliestEpochDay(c);
-    if (cd !== null && (min === null || cd < min)) min = cd;
-  }
-  return min;
+  cache.set(item.id, result);
+  return result;
+}
+
+interface SortKeyEntry {
+  item: GanttItem;
+  empty: boolean;
+  str: string;
+  num: number | null;
+  earliest: number | null;
 }
 
 /**
@@ -420,6 +460,7 @@ export function sortProjectItems(
   if (!sort) return items;
   const { column, direction } = sort;
   const mult = direction === 'asc' ? 1 : -1;
+  const earliestCache = new Map<string, number | null>();
 
   function sortList(list: GanttItem[]): GanttItem[] {
     // First recursively sort children
@@ -433,6 +474,8 @@ export function sortProjectItems(
       return item;
     });
 
+    if (withSortedChildren.length <= 1) return withSortedChildren;
+
     // If every item in this level is a group and we're sorting by a custom metadata field
     // that no group itself defines, keep groups in their original order so corridors stay stable.
     const allGroups = withSortedChildren.every((it) => it.type === 'group');
@@ -445,31 +488,70 @@ export function sortProjectItems(
       return withSortedChildren;
     }
 
-    return [...withSortedChildren].sort((a, b) => {
+    // Schwartzian transform: precompute sort keys once per item
+    const decorated: SortKeyEntry[] = withSortedChildren.map((item) => {
       if (column === SORT_COL_NAME) {
-        return compareSortValues(a.name, b.name, direction);
+        const str = item.name.trim();
+        const empty = isEmptySortValue(str);
+        return {
+          item,
+          empty,
+          str,
+          num: empty ? null : parseLeadingNumber(str),
+          earliest: null,
+        };
       }
       if (column === SORT_COL_START) {
-        const ad = earliestEpochDay(a);
-        const bd = earliestEpochDay(b);
+        return {
+          item,
+          empty: false,
+          str: item.name,
+          num: null,
+          earliest: earliestEpochDayMemo(item, earliestCache),
+        };
+      }
+      const raw = getItemFieldValue(item, column);
+      const empty = isEmptySortValue(raw);
+      const str = empty ? '' : raw!.trim();
+      return {
+        item,
+        empty,
+        str,
+        num: empty ? null : parseLeadingNumber(str),
+        earliest: earliestEpochDayMemo(item, earliestCache),
+      };
+    });
+
+    decorated.sort((a, b) => {
+      if (column === SORT_COL_START) {
+        const ad = a.earliest;
+        const bd = b.earliest;
         if (ad === null && bd === null) return 0;
         if (ad === null) return 1;
         if (bd === null) return -1;
         if (ad !== bd) return (ad - bd) * mult;
-        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+        return NATURAL_COLLATOR.compare(a.item.name, b.item.name);
       }
-      const cmp = compareSortValues(
-        getItemFieldValue(a, column),
-        getItemFieldValue(b, column),
-        direction,
-      );
-      if (cmp !== 0) return cmp;
+
+      if (a.empty !== b.empty) return a.empty ? 1 : -1;
+      if (!a.empty) {
+        if (a.num !== null && b.num !== null && a.num !== b.num) {
+          return (a.num - b.num) * mult;
+        }
+        const cmp = NATURAL_COLLATOR.compare(a.str, b.str) * mult;
+        if (cmp !== 0) return cmp;
+      }
+
+      if (column === SORT_COL_NAME) return 0;
+
       // Stable tie-breaker by start date then name
-      const ad = earliestEpochDay(a);
-      const bd = earliestEpochDay(b);
+      const ad = a.earliest;
+      const bd = b.earliest;
       if (ad !== null && bd !== null && ad !== bd) return ad - bd;
-      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      return NATURAL_COLLATOR.compare(a.item.name, b.item.name);
     });
+
+    return decorated.map((d) => d.item);
   }
 
   return sortList(items);
@@ -484,12 +566,15 @@ export interface LegendEntry {
 export function buildLegendEntries(
   rows: FlatRow[],
   project: GanttProject,
+  precomputedFields?: MetadataFieldInfo[],
 ): { title?: string; entries: LegendEntry[] } {
   const { settings } = project;
   const colorByField = settings.colorByField;
 
   if (colorByField) {
-    const fields = collectMetadataFields(project.items, settings.visibleColumns);
+    const fields =
+      precomputedFields ??
+      collectMetadataFields(project.items, settings.visibleColumns);
     const info = fields.find((f) => f.name === colorByField);
     const mapping = buildFieldColorMapping(
       colorByField,

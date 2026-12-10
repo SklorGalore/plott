@@ -1,7 +1,21 @@
 import { preloadIconsForProject } from './icons';
 import type { LayoutOptions } from './layout';
-import { getSvgDimensions, renderExportPages, renderStandaloneSvg } from './renderSvg';
+import {
+  getSvgDimensions,
+  planExportPages,
+  renderExportPage,
+  renderStandaloneSvg,
+} from './renderSvg';
 import type { ExportOptions, GanttProject } from './types';
+
+export const MAX_PNG_CANVAS_SIDE = 16_384;
+export const MAX_PNG_CANVAS_AREA = 100_000_000;
+
+export function exceedsPngCanvasLimit(width: number, height: number, scale: number): boolean {
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+  return w > MAX_PNG_CANVAS_SIDE || h > MAX_PNG_CANVAS_SIDE || w * h > MAX_PNG_CANVAS_AREA;
+}
 
 function slugifyFilename(title: string): string {
   const clean = title
@@ -33,6 +47,11 @@ export function downloadTextFile(
 
 async function rasterizeSvgToPngBlob(svgString: string, scale = 2): Promise<Blob> {
   const { width, height } = getSvgDimensions(svgString);
+  if (exceedsPngCanvasLimit(width, height, scale)) {
+    throw new Error(
+      `PNG dimensions (${Math.round(width * scale)} × ${Math.round(height * scale)} px) exceed browser canvas limits. Use SVG vector export, 1x scale, or paginated 16:9 slides.`,
+    );
+  }
   const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(svgBlob);
 
@@ -73,21 +92,23 @@ export async function downloadSvg(
   pageIndex?: number,
 ): Promise<void> {
   await preloadIconsForProject(project);
-  const pages = renderExportPages(project, options, layoutOptions);
+  const plan = planExportPages(project, options, layoutOptions);
   const slug = slugifyFilename(project.title);
 
-  if (pageIndex !== undefined && pages[pageIndex]) {
-    const suffix = pages.length > 1 ? `-slide-${pageIndex + 1}` : '';
-    const blob = new Blob([pages[pageIndex]], { type: 'image/svg+xml;charset=utf-8' });
+  if (pageIndex !== undefined && pageIndex >= 0 && pageIndex < plan.pageCount) {
+    const suffix = plan.pageCount > 1 ? `-slide-${pageIndex + 1}` : '';
+    const svg = renderExportPage(plan, pageIndex);
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     triggerDownload(blob, `${slug}${suffix}.svg`);
     return;
   }
 
-  for (let i = 0; i < pages.length; i++) {
-    const suffix = pages.length > 1 ? `-slide-${i + 1}` : '';
-    const blob = new Blob([pages[i]], { type: 'image/svg+xml;charset=utf-8' });
+  for (let i = 0; i < plan.pageCount; i++) {
+    const suffix = plan.pageCount > 1 ? `-slide-${i + 1}` : '';
+    const svg = renderExportPage(plan, i);
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     triggerDownload(blob, `${slug}${suffix}.svg`);
-    if (pages.length > 1 && i < pages.length - 1) {
+    if (plan.pageCount > 1 && i < plan.pageCount - 1) {
       await new Promise((r) => setTimeout(r, 120));
     }
   }
@@ -100,8 +121,8 @@ export async function copySvgToClipboard(
   pageIndex = 0,
 ): Promise<void> {
   await preloadIconsForProject(project);
-  const pages = renderExportPages(project, options, layoutOptions);
-  const svgString = pages[pageIndex] ?? pages[0];
+  const plan = planExportPages(project, options, layoutOptions);
+  const svgString = renderExportPage(plan, pageIndex);
   await navigator.clipboard.writeText(svgString);
 }
 
@@ -124,21 +145,23 @@ export async function downloadPng(
 ): Promise<void> {
   await preloadIconsForProject(project);
   const scale = options.scale ?? 2;
-  const pages = renderExportPages(project, options, layoutOptions);
+  const plan = planExportPages(project, options, layoutOptions);
   const slug = slugifyFilename(project.title);
 
-  if (pageIndex !== undefined && pages[pageIndex]) {
-    const suffix = pages.length > 1 ? `-slide-${pageIndex + 1}` : '';
-    const blob = await rasterizeSvgToPngBlob(pages[pageIndex], scale);
+  if (pageIndex !== undefined && pageIndex >= 0 && pageIndex < plan.pageCount) {
+    const suffix = plan.pageCount > 1 ? `-slide-${pageIndex + 1}` : '';
+    const svg = renderExportPage(plan, pageIndex);
+    const blob = await rasterizeSvgToPngBlob(svg, scale);
     triggerDownload(blob, `${slug}${suffix}@${scale}x.png`);
     return;
   }
 
-  for (let i = 0; i < pages.length; i++) {
-    const suffix = pages.length > 1 ? `-slide-${i + 1}` : '';
-    const blob = await rasterizeSvgToPngBlob(pages[i], scale);
+  for (let i = 0; i < plan.pageCount; i++) {
+    const suffix = plan.pageCount > 1 ? `-slide-${i + 1}` : '';
+    const svg = renderExportPage(plan, i);
+    const blob = await rasterizeSvgToPngBlob(svg, scale);
     triggerDownload(blob, `${slug}${suffix}@${scale}x.png`);
-    if (pages.length > 1 && i < pages.length - 1) {
+    if (plan.pageCount > 1 && i < plan.pageCount - 1) {
       await new Promise((r) => setTimeout(r, 150));
     }
   }

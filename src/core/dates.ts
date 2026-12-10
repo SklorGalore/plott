@@ -1,7 +1,29 @@
 import type { ZoomLevel } from './types';
 
 const MS_PER_DAY = 86_400_000;
-const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * Exact proleptic Gregorian YYYY-MM-DD -> UTC epoch day integer (Howard Hinnant algorithm).
+ * Zero allocations, exact for all years including pre-1970 dates.
+ */
+function daysFromCivil(year: number, month: number, day: number): number {
+  const yr = month <= 2 ? year - 1 : year;
+  const era = Math.floor(yr / 400);
+  const yoe = yr - era * 400;
+  const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+function isDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
 
 const MONTH_SHORT = [
   'Jan',
@@ -40,23 +62,40 @@ const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
  * Returns null if invalid (including non-existent dates like 2026-02-30).
  */
 export function parseIsoToEpochDay(iso: string): number | null {
-  const match = ISO_DATE_RE.exec(iso.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-
-  const utcMs = Date.UTC(year, month - 1, day);
-  const check = new Date(utcMs);
+  const s = iso.trim();
+  if (s.length !== 10 || s.charCodeAt(4) !== 45 || s.charCodeAt(7) !== 45) {
+    return null;
+  }
+  const c0 = s.charCodeAt(0);
+  const c1 = s.charCodeAt(1);
+  const c2 = s.charCodeAt(2);
+  const c3 = s.charCodeAt(3);
+  const c5 = s.charCodeAt(5);
+  const c6 = s.charCodeAt(6);
+  const c8 = s.charCodeAt(8);
+  const c9 = s.charCodeAt(9);
   if (
-    check.getUTCFullYear() !== year ||
-    check.getUTCMonth() !== month - 1 ||
-    check.getUTCDate() !== day
+    !isDigit(c0) ||
+    !isDigit(c1) ||
+    !isDigit(c2) ||
+    !isDigit(c3) ||
+    !isDigit(c5) ||
+    !isDigit(c6) ||
+    !isDigit(c8) ||
+    !isDigit(c9)
   ) {
     return null;
   }
-  return Math.floor(utcMs / MS_PER_DAY);
+
+  const year = (c0 - 48) * 1000 + (c1 - 48) * 100 + (c2 - 48) * 10 + (c3 - 48);
+  const month = (c5 - 48) * 10 + (c6 - 48);
+  const day = (c8 - 48) * 10 + (c9 - 48);
+  if (month < 1 || month > 12 || day < 1) return null;
+
+  const maxDay = month === 2 && isLeapYear(year) ? 29 : DAYS_IN_MONTH[month];
+  if (day > maxDay) return null;
+
+  return daysFromCivil(year, month, day);
 }
 
 export function isValidIsoDate(iso: string): boolean {
@@ -107,7 +146,8 @@ export function inclusiveDurationDays(startIso: string, endIso: string): number 
 }
 
 export function isWeekendEpochDay(epochDay: number): boolean {
-  const { weekday } = epochDayToParts(epochDay);
+  // 1970-01-01 (epochDay 0) was a Thursday (4); Sunday=0, Saturday=6
+  const weekday = (((epochDay + 4) % 7) + 7) % 7;
   return weekday === 0 || weekday === 6;
 }
 
@@ -124,10 +164,30 @@ export function todayIso(): string {
 }
 
 export function minIso(a: string, b: string): string {
+  if (
+    a.length === 10 &&
+    b.length === 10 &&
+    a.charCodeAt(4) === 45 &&
+    a.charCodeAt(7) === 45 &&
+    b.charCodeAt(4) === 45 &&
+    b.charCodeAt(7) === 45
+  ) {
+    return a <= b ? a : b;
+  }
   return requireEpochDay(a) <= requireEpochDay(b) ? a : b;
 }
 
 export function maxIso(a: string, b: string): string {
+  if (
+    a.length === 10 &&
+    b.length === 10 &&
+    a.charCodeAt(4) === 45 &&
+    a.charCodeAt(7) === 45 &&
+    b.charCodeAt(4) === 45 &&
+    b.charCodeAt(7) === 45
+  ) {
+    return a >= b ? a : b;
+  }
   return requireEpochDay(a) >= requireEpochDay(b) ? a : b;
 }
 
@@ -136,6 +196,13 @@ export function formatShortDate(iso: string): string {
   if (day === null) return iso;
   const { month, day: d } = epochDayToParts(day);
   return `${MONTH_SHORT[month]} ${d}`;
+}
+
+export function formatShortDateWithYear(iso: string): string {
+  const day = parseIsoToEpochDay(iso);
+  if (day === null) return iso;
+  const { year, month } = epochDayToParts(day);
+  return `${MONTH_SHORT[month]} '${String(year).slice(-2)}`;
 }
 
 export function formatMediumDate(iso: string): string {
@@ -170,6 +237,18 @@ export function startOfNextMonth(year: number, month: number): number {
 
 export function startOfQuarter(year: number, quarterIndex: number): number {
   return Math.floor(Date.UTC(year, quarterIndex * 3, 1) / MS_PER_DAY);
+}
+
+export function startOfYear(year: number): number {
+  return daysFromCivil(year, 1, 1);
+}
+
+export function pickZoomForDateSpan(spanDays: number): ZoomLevel {
+  if (spanDays <= 180) return 'week';
+  if (spanDays <= 730) return 'month';
+  if (spanDays <= 2555) return 'quarter';
+  if (spanDays <= 9125) return 'year';
+  return 'decade';
 }
 
 export interface AxisTick {
@@ -284,31 +363,91 @@ export function generateTimelineTicks(
     return { topTicks, bottomTicks };
   }
 
-  // zoom === 'quarter'
-  let yearCursor = startDay;
-  while (yearCursor < endDay) {
-    const { year } = epochDayToParts(yearCursor);
-    const nextYear = Math.min(endDay, Math.floor(Date.UTC(year + 1, 0, 1) / MS_PER_DAY));
-    topTicks.push({
-      startDay: yearCursor,
-      endDay: nextYear,
-      label: String(year),
-    });
-    yearCursor = nextYear;
+  if (zoom === 'quarter') {
+    let yearCursor = startDay;
+    while (yearCursor < endDay) {
+      const { year } = epochDayToParts(yearCursor);
+      const nextYear = Math.min(endDay, startOfYear(year + 1));
+      topTicks.push({
+        startDay: yearCursor,
+        endDay: nextYear,
+        label: String(year),
+      });
+      yearCursor = nextYear;
+    }
+
+    let qCursor = startDay;
+    while (qCursor < endDay) {
+      const { year, month } = epochDayToParts(qCursor);
+      const qIdx = Math.floor(month / 3);
+      const nextQ = Math.min(endDay, startOfQuarter(year, qIdx + 1));
+      bottomTicks.push({
+        startDay: qCursor,
+        endDay: nextQ,
+        label: `Q${qIdx + 1}`,
+        isMajor: true,
+      });
+      qCursor = nextQ;
+    }
+    return { topTicks, bottomTicks };
   }
 
-  let qCursor = startDay;
-  while (qCursor < endDay) {
-    const { year, month } = epochDayToParts(qCursor);
-    const qIdx = Math.floor(month / 3);
-    const nextQ = Math.min(endDay, startOfQuarter(year, qIdx + 1));
-    bottomTicks.push({
-      startDay: qCursor,
-      endDay: nextQ,
-      label: `Q${qIdx + 1}`,
-      isMajor: true,
+  if (zoom === 'year') {
+    // Top: Decades (e.g. "2020s"); Bottom: Individual years ("2020", "2021", ...)
+    let decCursor = startDay;
+    while (decCursor < endDay) {
+      const { year } = epochDayToParts(decCursor);
+      const decadeStartYear = Math.floor(year / 10) * 10;
+      const nextDecade = Math.min(endDay, startOfYear(decadeStartYear + 10));
+      topTicks.push({
+        startDay: decCursor,
+        endDay: nextDecade,
+        label: `${decadeStartYear}s`,
+      });
+      decCursor = nextDecade;
+    }
+
+    let yearCursor = startDay;
+    while (yearCursor < endDay) {
+      const { year } = epochDayToParts(yearCursor);
+      const nextYear = Math.min(endDay, startOfYear(year + 1));
+      bottomTicks.push({
+        startDay: yearCursor,
+        endDay: nextYear,
+        label: String(year),
+        isMajor: year % 5 === 0,
+      });
+      yearCursor = nextYear;
+    }
+    return { topTicks, bottomTicks };
+  }
+
+  // zoom === 'decade': Top: Decades ("1990s", "2000s", ...); Bottom: 5-year spans ("1995", "2000", ...)
+  let decCursor = startDay;
+  while (decCursor < endDay) {
+    const { year } = epochDayToParts(decCursor);
+    const decadeStartYear = Math.floor(year / 10) * 10;
+    const nextDecade = Math.min(endDay, startOfYear(decadeStartYear + 10));
+    topTicks.push({
+      startDay: decCursor,
+      endDay: nextDecade,
+      label: `${decadeStartYear}s`,
     });
-    qCursor = nextQ;
+    decCursor = nextDecade;
+  }
+
+  let spanCursor = startDay;
+  while (spanCursor < endDay) {
+    const { year } = epochDayToParts(spanCursor);
+    const nextBlockYear = Math.floor(year / 5) * 5 + 5;
+    const nextBlock = Math.min(endDay, startOfYear(nextBlockYear));
+    bottomTicks.push({
+      startDay: spanCursor,
+      endDay: nextBlock,
+      label: String(year),
+      isMajor: year % 10 === 0,
+    });
+    spanCursor = nextBlock;
   }
   return { topTicks, bottomTicks };
 }

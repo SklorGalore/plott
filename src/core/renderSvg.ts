@@ -1,4 +1,4 @@
-import { formatShortDate } from './dates';
+import { formatShortDate, formatShortDateWithYear } from './dates';
 import { renderCharmSvgString } from './icons';
 import {
   computeChartLayout,
@@ -7,7 +7,13 @@ import {
   type ChartLayout,
   type LayoutOptions,
 } from './layout';
-import { buildLegendEntries, getFieldValueIcon, getItemFieldValue } from './metadata';
+import {
+  buildLegendEntries,
+  collectMetadataFields,
+  getFieldValueIcon,
+  getItemFieldValue,
+  type LegendEntry,
+} from './metadata';
 import { getSwatch, THEME_TOKENS } from './themes';
 import {
   DEFAULT_EXPORT_OPTIONS,
@@ -16,6 +22,7 @@ import {
   type ExportPreset,
   type FlatRow,
   type GanttProject,
+  type ZoomLevel,
 } from './types';
 
 export interface ExportPresetInfo {
@@ -211,6 +218,7 @@ interface PageRenderMeta {
   exactWidth?: number;
   exactHeight?: number;
   allRowsForLegend?: FlatRow[];
+  precomputedLegend?: { title?: string; entries: LegendEntry[] };
 }
 
 function renderSinglePageSvg(
@@ -239,7 +247,9 @@ function renderSinglePageSvg(
         : 44
     : 0;
 
-  const legend = buildLegendEntries(pageMeta.allRowsForLegend ?? layout.rows, project);
+  const legend =
+    pageMeta.precomputedLegend ??
+    buildLegendEntries(pageMeta.allRowsForLegend ?? layout.rows, project);
   const showLegend = options.includeLegend && settings.showLegend && legend.entries.length > 0;
   const legendH = showLegend ? (isTightPreset ? 30 : 38) : 0;
 
@@ -525,7 +535,9 @@ function renderSinglePageSvg(
           `<rect x="${dx - ds / 2}" y="${cy - ds / 2}" width="${ds}" height="${ds}" rx="${sharp ? 0 : 1}" fill="${swatch.bar}" transform="rotate(45 ${dx} ${cy})"/>`,
         );
       }
-      const dateStr = formatShortDate(row.item.date);
+      const dateStr = layout.spansMultipleYears
+        ? formatShortDateWithYear(row.item.date)
+        : formatShortDate(row.item.date);
       const maxTextW = nameColWidth - (indentPx + charmSize + 10);
       parts.push(
         `<text x="${chartX + indentPx + charmSize + 4}" y="${textBaseline}" fill="${theme.textPrimary}" font-size="${rowFontSize}" font-weight="550">${escapeXml(truncateText(row.item.name, maxTextW, rowFontSize))}</text>`,
@@ -550,7 +562,9 @@ function renderSinglePageSvg(
           `<rect x="${chartX + indentPx + 1}" y="${cy - dotS / 2}" width="${dotS}" height="${dotS}" rx="${sharp ? 0 : 1.5}" fill="${swatch.bar}" opacity="${row.depth >= 2 ? '0.75' : '1'}"/>`,
         );
       }
-      const dateStr = formatShortDate(row.item.start);
+      const dateStr = layout.spansMultipleYears
+        ? formatShortDateWithYear(row.item.start)
+        : formatShortDate(row.item.start);
       const maxTextW = nameColWidth - (indentPx + charmSize + 10);
       parts.push(
         `<text x="${chartX + indentPx + charmSize + 4}" y="${textBaseline}" fill="${row.depth >= 2 ? theme.textSecondary : theme.textPrimary}" font-size="${rowFontSize}" font-weight="${row.depth >= 2 ? '450' : '500'}">${escapeXml(truncateText(row.item.name, maxTextW, rowFontSize))}</text>`,
@@ -804,17 +818,44 @@ function renderSinglePageSvg(
   return parts.join('\n');
 }
 
+export interface ExportPlan {
+  project: GanttProject;
+  options: ExportOptions;
+  layoutOptions: LayoutOptions;
+  presetInfo: ExportPresetInfo;
+  isTightPreset: boolean;
+  useTightBounds: boolean;
+  densityOverride: LayoutOptions['densityOverride'];
+  effectiveBarLabels: BarLabelMode;
+  pad: number;
+  visibleColumns: string[];
+  colWidth: number;
+  nameColWidth: number;
+  sidebarW: number;
+  sharedBounds: { startDay: number; endDay: number };
+  fittedDayWidth: number;
+  fittedAxisZoom: ZoomLevel;
+  targetTimelineW: number | null;
+  legend: { title?: string; entries: LegendEntry[] };
+  allRows: FlatRow[];
+  rowPages: FlatRow[][];
+  pageCount: number;
+  comfortableSlideRowH: number;
+  availableBodyH: number;
+}
+
 /**
- * Renders one or more deterministic SVG pages.
- * For PowerPoint 16:9 (`1600 × 900`), large schedules automatically paginate
- * into multiple locked-axis 16:9 slides (or squeeze cleanly onto 1 slide if `slideFit === 'single'`).
+ * Plans all export pages once (single layout probe + single metadata/legend pass)
+ * so UI previews can lazily render only the currently viewed slide via `renderExportPage()`.
  */
-export function renderExportPages(
+export function planExportPages(
   project: GanttProject,
   partialOptions: Partial<ExportOptions> = {},
   layoutOptions: LayoutOptions = {},
-): string[] {
-  const presetInfo = EXPORT_PRESETS[partialOptions.preset ?? DEFAULT_EXPORT_OPTIONS.preset] ?? EXPORT_PRESETS.auto;
+): ExportPlan {
+  const presetInfo =
+    EXPORT_PRESETS[partialOptions.preset ?? DEFAULT_EXPORT_OPTIONS.preset] ??
+    EXPORT_PRESETS.auto;
   const options: ExportOptions = {
     ...DEFAULT_EXPORT_OPTIONS,
     sharpCorners: presetInfo.defaultSharpCorners,
@@ -847,9 +888,14 @@ export function renderExportPages(
   }
   const sidebarW = nameColWidth + metaTotalWidth + dateColWidth;
 
-  // Full probe layout to compute unified date bounds, row list, and fitted dayWidth
+  const metadataFields =
+    layoutOptions.metadataFields ??
+    collectMetadataFields(project.items, settings.visibleColumns);
+
+  // Full probe layout to compute unified date bounds, row list, and fitted dayWidth once
   const probe = computeChartLayout(project, {
     ...layoutOptions,
+    metadataFields,
     tightBounds: useTightBounds,
     densityOverride,
     barLabelMode: effectiveBarLabels,
@@ -859,16 +905,18 @@ export function renderExportPages(
   const spanDays = Math.max(1, probe.totalDays);
 
   let fittedDayWidth = probe.dayWidth;
-  let fittedAxisZoom = layoutOptions.axisZoomOverride ?? settings.zoom;
+  let fittedAxisZoom: ZoomLevel = layoutOptions.axisZoomOverride ?? settings.zoom;
   let targetTimelineW: number | null = null;
 
   if (presetInfo.targetWidth) {
     targetTimelineW = Math.max(420, presetInfo.targetWidth - pad * 2 - sidebarW);
-    const pass1DayW = Math.max(1.6, Math.min(48, targetTimelineW / spanDays));
+    const pass1DayW = Math.max(0.02, Math.min(48, targetTimelineW / spanDays));
     const pass1Zoom = pickBestTickZoom(pass1DayW);
     const pass1Layout = computeChartLayout(project, {
       ...layoutOptions,
       boundsOverride: sharedBounds,
+      rowsOverride: probe.rows,
+      skipFilterAndSort: true,
       tightBounds: true,
       densityOverride,
       barLabelMode: effectiveBarLabels,
@@ -879,7 +927,7 @@ export function renderExportPages(
     const overflowPx = measureRightOverflow(pass1Layout);
     if (overflowPx > 8 && targetTimelineW - overflowPx >= 260) {
       fittedDayWidth = Math.max(
-        1.5,
+        0.02,
         Math.min(48, (targetTimelineW - overflowPx) / spanDays),
       );
       fittedAxisZoom = pickBestTickZoom(fittedDayWidth);
@@ -889,73 +937,142 @@ export function renderExportPages(
     }
   }
 
-  // Exact 16:9 PowerPoint Slide Mode (1600 × 900)
+  const legend = buildLegendEntries(probe.rows, project, metadataFields);
+
+  let rowPages: FlatRow[][] = [probe.rows];
+  let comfortableSlideRowH = options.compactRows ? 33 : 38;
+  let availableBodyH = 0;
+
   if (presetInfo.targetWidth && presetInfo.targetHeight) {
-    const exactW = presetInfo.targetWidth;
     const exactH = presetInfo.targetHeight;
     const titleBlockH = options.includeHeader ? (project.subtitle ? 48 : 32) : 0;
-    const legend = buildLegendEntries(probe.rows, project);
     const legendH =
       options.includeLegend && settings.showLegend && legend.entries.length > 0 ? 30 : 0;
 
     if (options.slideFit === 'paginate') {
       const slideHeaderH = 52;
-      const availableBodyH = exactH - pad * 2 - titleBlockH - legendH - slideHeaderH;
-      const comfortableSlideRowH = options.compactRows ? 33 : 38;
+      availableBodyH = exactH - pad * 2 - titleBlockH - legendH - slideHeaderH;
       const maxRowsPerSlide = Math.max(8, Math.floor(availableBodyH / comfortableSlideRowH));
-      const rowPages = paginateRowsForSlides(probe.rows, maxRowsPerSlide);
+      rowPages = paginateRowsForSlides(probe.rows, maxRowsPerSlide);
+    } else {
+      const rowCount = Math.max(1, probe.rows.length);
+      const estHeaderH = rowCount > 22 ? 46 : 52;
+      availableBodyH = exactH - pad * 2 - titleBlockH - legendH - estHeaderH;
+      rowPages = [probe.rows];
+    }
+  }
 
-      return rowPages.map((pageRows, pageIndex) => {
-        const rowH = Math.min(
-          comfortableSlideRowH,
-          Math.max(22, Math.floor(availableBodyH / Math.max(1, pageRows.length))),
-        );
-        const pageLayout = computeChartLayout(project, {
-          ...layoutOptions,
-          boundsOverride: sharedBounds,
-          rowsOverride: pageRows,
-          tightBounds: true,
-          rowHeightOverride: rowH,
-          barLabelMode: effectiveBarLabels,
-          dayWidthOverride: fittedDayWidth,
-          axisZoomOverride: fittedAxisZoom,
-        });
-        const effW = Math.max(
-          targetTimelineW ?? pageLayout.timelineWidth,
-          pageLayout.timelineWidth + measureRightOverflow(pageLayout),
-        );
-        return renderSinglePageSvg(
-          project,
-          options,
-          pageLayout,
-          sidebarW,
-          nameColWidth,
-          colWidth,
-          visibleColumns,
-          effW,
-          pad,
-          true,
-          {
-            pageIndex,
-            pageCount: rowPages.length,
-            exactWidth: exactW,
-            exactHeight: exactH,
-            allRowsForLegend: probe.rows,
-          },
-        );
+  return {
+    project,
+    options,
+    layoutOptions,
+    presetInfo,
+    isTightPreset,
+    useTightBounds,
+    densityOverride,
+    effectiveBarLabels,
+    pad,
+    visibleColumns,
+    colWidth,
+    nameColWidth,
+    sidebarW,
+    sharedBounds,
+    fittedDayWidth,
+    fittedAxisZoom,
+    targetTimelineW,
+    legend,
+    allRows: probe.rows,
+    rowPages,
+    pageCount: rowPages.length,
+    comfortableSlideRowH,
+    availableBodyH,
+  };
+}
+
+/**
+ * Renders a single page from an `ExportPlan` in O(rows_on_page) time without
+ * rescanning the full project.
+ */
+export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
+  const safeIdx = Math.max(0, Math.min(plan.pageCount - 1, pageIndex));
+  const pageRows = plan.rowPages[safeIdx] ?? [];
+  const {
+    project,
+    options,
+    layoutOptions,
+    presetInfo,
+    isTightPreset,
+    useTightBounds,
+    densityOverride,
+    effectiveBarLabels,
+    pad,
+    visibleColumns,
+    colWidth,
+    nameColWidth,
+    sidebarW,
+    sharedBounds,
+    fittedDayWidth,
+    fittedAxisZoom,
+    targetTimelineW,
+    legend,
+    allRows,
+    comfortableSlideRowH,
+    availableBodyH,
+  } = plan;
+
+  if (presetInfo.targetWidth && presetInfo.targetHeight) {
+    const exactW = presetInfo.targetWidth;
+    const exactH = presetInfo.targetHeight;
+
+    if (options.slideFit === 'paginate') {
+      const rowH = Math.min(
+        comfortableSlideRowH,
+        Math.max(22, Math.floor(availableBodyH / Math.max(1, pageRows.length))),
+      );
+      const pageLayout = computeChartLayout(project, {
+        ...layoutOptions,
+        boundsOverride: sharedBounds,
+        rowsOverride: pageRows,
+        skipFilterAndSort: true,
+        tightBounds: true,
+        rowHeightOverride: rowH,
+        barLabelMode: effectiveBarLabels,
+        dayWidthOverride: fittedDayWidth,
+        axisZoomOverride: fittedAxisZoom,
       });
+      const effW = Math.max(
+        targetTimelineW ?? pageLayout.timelineWidth,
+        pageLayout.timelineWidth + measureRightOverflow(pageLayout),
+      );
+      return renderSinglePageSvg(
+        project,
+        options,
+        pageLayout,
+        sidebarW,
+        nameColWidth,
+        colWidth,
+        visibleColumns,
+        effW,
+        pad,
+        true,
+        {
+          pageIndex: safeIdx,
+          pageCount: plan.pageCount,
+          exactWidth: exactW,
+          exactHeight: exactH,
+          allRowsForLegend: allRows,
+          precomputedLegend: legend,
+        },
+      );
     }
 
-    // Single-slide fit: dynamically fit all rows inside 1600 × 900
-    const rowCount = Math.max(1, probe.rows.length);
-    const estHeaderH = rowCount > 22 ? 46 : 52;
-    const availableBodyH = exactH - pad * 2 - titleBlockH - legendH - estHeaderH;
+    const rowCount = Math.max(1, pageRows.length);
     const singleRowH = Math.max(13, Math.min(38, Math.floor(availableBodyH / rowCount)));
-
     const singleLayout = computeChartLayout(project, {
       ...layoutOptions,
       boundsOverride: sharedBounds,
-      rowsOverride: probe.rows,
+      rowsOverride: pageRows,
+      skipFilterAndSort: true,
       tightBounds: true,
       rowHeightOverride: singleRowH,
       barLabelMode: effectiveBarLabels,
@@ -966,33 +1083,34 @@ export function renderExportPages(
       targetTimelineW ?? singleLayout.timelineWidth,
       singleLayout.timelineWidth + measureRightOverflow(singleLayout),
     );
-    return [
-      renderSinglePageSvg(
-        project,
-        options,
-        singleLayout,
-        sidebarW,
-        nameColWidth,
-        colWidth,
-        visibleColumns,
-        effW,
-        pad,
-        true,
-        {
-          pageIndex: 0,
-          pageCount: 1,
-          exactWidth: exactW,
-          exactHeight: exactH,
-          allRowsForLegend: probe.rows,
-        },
-      ),
-    ];
+    return renderSinglePageSvg(
+      project,
+      options,
+      singleLayout,
+      sidebarW,
+      nameColWidth,
+      colWidth,
+      visibleColumns,
+      effW,
+      pad,
+      true,
+      {
+        pageIndex: 0,
+        pageCount: 1,
+        exactWidth: exactW,
+        exactHeight: exactH,
+        allRowsForLegend: allRows,
+        precomputedLegend: legend,
+      },
+    );
   }
 
   // Single-page continuous layout (Auto, Report, Compact Banner)
   const finalLayout = computeChartLayout(project, {
     ...layoutOptions,
     boundsOverride: sharedBounds,
+    rowsOverride: pageRows,
+    skipFilterAndSort: true,
     tightBounds: useTightBounds,
     densityOverride,
     barLabelMode: effectiveBarLabels,
@@ -1005,25 +1123,42 @@ export function renderExportPages(
     ? Math.max(targetTimelineW, finalLayout.timelineWidth + overflow)
     : finalLayout.timelineWidth + overflow;
 
-  return [
-    renderSinglePageSvg(
-      project,
-      options,
-      finalLayout,
-      sidebarW,
-      nameColWidth,
-      colWidth,
-      visibleColumns,
-      effW,
-      pad,
-      isTightPreset,
-      {
-        pageIndex: 0,
-        pageCount: 1,
-        exactWidth: presetInfo.targetWidth,
-      },
-    ),
-  ];
+  return renderSinglePageSvg(
+    project,
+    options,
+    finalLayout,
+    sidebarW,
+    nameColWidth,
+    colWidth,
+    visibleColumns,
+    effW,
+    pad,
+    isTightPreset,
+    {
+      pageIndex: 0,
+      pageCount: 1,
+      exactWidth: presetInfo.targetWidth,
+      precomputedLegend: legend,
+    },
+  );
+}
+
+/**
+ * Renders one or more deterministic SVG pages.
+ * For PowerPoint 16:9 (`1600 × 900`), large schedules automatically paginate
+ * into multiple locked-axis 16:9 slides (or squeeze cleanly onto 1 slide if `slideFit === 'single'`).
+ */
+export function renderExportPages(
+  project: GanttProject,
+  partialOptions: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
+): string[] {
+  const plan = planExportPages(project, partialOptions, layoutOptions);
+  const out: string[] = [];
+  for (let i = 0; i < plan.pageCount; i++) {
+    out.push(renderExportPage(plan, i));
+  }
+  return out;
 }
 
 export function renderStandaloneSvg(
@@ -1031,5 +1166,6 @@ export function renderStandaloneSvg(
   partialOptions: Partial<ExportOptions> = {},
   layoutOptions: LayoutOptions = {},
 ): string {
-  return renderExportPages(project, partialOptions, layoutOptions)[0];
+  const plan = planExportPages(project, partialOptions, layoutOptions);
+  return renderExportPage(plan, 0);
 }

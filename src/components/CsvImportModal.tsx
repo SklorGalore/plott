@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -12,27 +12,35 @@ import {
 import { generateSampleCsv, importProjectFromCsv } from '@/core/csv';
 import { downloadTextFile } from '@/core/export';
 import { flattenVisibleRows } from '@/core/tree';
+import { DEFAULT_SETTINGS } from '@/core/types';
 import { useGanttStore } from '@/store/useGanttStore';
+
+const LARGE_CSV_TEXTAREA_THRESHOLD = 100_000;
 
 export function CsvImportModal() {
   const { project, drawer, setDrawer, setProject, appendItems } = useGanttStore();
   const isDark = project.settings.theme === 'dark';
 
   const [csvText, setCsvText] = useState('');
+  const [loadedFileName, setLoadedFileName] = useState<string | null>(null);
+  const [showRawEditor, setShowRawEditor] = useState(false);
   const [importTitle, setImportTitle] = useState('');
   const [draggingOver, setDraggingOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const parsed = useMemo(() => {
-    if (!csvText.trim()) return null;
-    return importProjectFromCsv(csvText, {
-      title: importTitle.trim() || undefined,
-    });
-  }, [csvText, importTitle]);
+  const deferredCsvText = useDeferredValue(csvText);
+  const isLargeFile = csvText.length > LARGE_CSV_TEXTAREA_THRESHOLD;
 
+  // Decouple `importTitle` from CSV parsing so typing a chart title never re-parses 4,000+ rows!
+  const parsed = useMemo(() => {
+    if (!deferredCsvText.trim()) return null;
+    return importProjectFromCsv(deferredCsvText);
+  }, [deferredCsvText]);
+
+  // Only flatten the first 30 rows needed for the preview table
   const previewRows = useMemo(() => {
     if (!parsed || !parsed.ok) return [];
-    return flattenVisibleRows(parsed.items);
+    return flattenVisibleRows(parsed.items, 'indigo', undefined, undefined, 30);
   }, [parsed]);
 
   if (drawer !== 'csv') return null;
@@ -41,6 +49,8 @@ export function CsvImportModal() {
     if (!file) return;
     const text = await file.text();
     setCsvText(text);
+    setLoadedFileName(file.name);
+    setShowRawEditor(text.length <= LARGE_CSV_TEXTAREA_THRESHOLD);
     const stem = file.name.replace(/\.csv$/i, '').replace(/[-_]+/g, ' ').trim();
     if (stem && !importTitle) {
       setImportTitle(stem.replace(/\b\w/g, (c) => c.toUpperCase()));
@@ -49,6 +59,8 @@ export function CsvImportModal() {
 
   const handleLoadSample = () => {
     setCsvText(generateSampleCsv());
+    setLoadedFileName(null);
+    setShowRawEditor(true);
     setImportTitle('Q3 Platform Delivery');
   };
 
@@ -58,10 +70,16 @@ export function CsvImportModal() {
 
   const handleReplace = () => {
     if (!parsed || !parsed.ok) return;
+    const autoZoom =
+      parsed.project.settings.zoom !== DEFAULT_SETTINGS.zoom
+        ? parsed.project.settings.zoom
+        : project.settings.zoom;
     const next = {
       ...parsed.project,
+      title: importTitle.trim() || parsed.project.title,
       settings: {
         ...project.settings,
+        zoom: autoZoom,
         visibleColumns: parsed.project.settings.visibleColumns,
         colorByField:
           parsed.summary.customColumns.find((c) => c.toLowerCase() === 'status') ??
@@ -206,18 +224,64 @@ export function CsvImportModal() {
               />
             </div>
 
-            <textarea
-              rows={6}
-              value={csvText}
-              onChange={(e) => setCsvText(e.target.value)}
-              spellCheck={false}
-              placeholder="id,group,type,name,start,end,progress,assignee,color,depends_on&#10;t-1,Discovery,task,User interviews,2026-04-06,2026-04-12,100,Maya,#6366F1,"
-              className={`w-full rounded-xl border p-3 font-mono-code text-xs leading-relaxed resize-y focus:outline-none ${
-                isDark
-                  ? 'bg-[#090B0E] border-[#252D3C] text-zinc-200 focus:border-indigo-400'
-                  : 'bg-[#FAFBFD] border-zinc-200 text-zinc-800 focus:border-indigo-500'
-              }`}
-            />
+            {isLargeFile && !showRawEditor ? (
+              <div
+                className={`rounded-xl border px-3.5 py-3 flex items-center justify-between gap-3 text-xs ${
+                  isDark
+                    ? 'bg-[#090B0E] border-[#252D3C] text-zinc-200'
+                    : 'bg-[#FAFBFD] border-zinc-200 text-zinc-800'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold truncate">
+                    {loadedFileName ?? 'Large CSV loaded'}
+                  </div>
+                  <div className="text-[11px] opacity-65 tabular-nums mt-0.5">
+                    {(csvText.length / 1024).toFixed(0)} KB · Raw text editor collapsed for fast performance
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowRawEditor(true)}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                      isDark
+                        ? 'border-[#252D3C] hover:bg-white/[0.06] text-zinc-200'
+                        : 'border-zinc-200 hover:bg-zinc-100 text-zinc-700'
+                    }`}
+                  >
+                    Edit raw CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCsvText('');
+                      setLoadedFileName(null);
+                      setShowRawEditor(false);
+                    }}
+                    className="text-[11px] text-rose-500 hover:underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <textarea
+                rows={6}
+                value={csvText}
+                onChange={(e) => {
+                  setCsvText(e.target.value);
+                  setLoadedFileName(null);
+                }}
+                spellCheck={false}
+                placeholder="id,group,type,name,start,end,progress,assignee,color,depends_on&#10;t-1,Discovery,task,User interviews,2026-04-06,2026-04-12,100,Maya,#6366F1,"
+                className={`w-full rounded-xl border p-3 font-mono-code text-xs leading-relaxed resize-y focus:outline-none ${
+                  isDark
+                    ? 'bg-[#090B0E] border-[#252D3C] text-zinc-200 focus:border-indigo-400'
+                    : 'bg-[#FAFBFD] border-zinc-200 text-zinc-800 focus:border-indigo-500'
+                }`}
+              />
+            )}
           </div>
 
           {/* Parse Diagnostics & Live Preview */}

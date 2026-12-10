@@ -18,10 +18,13 @@ import {
 import { THEME_TOKENS } from '@/core/themes';
 import { useGanttStore } from '@/store/useGanttStore';
 
+const LARGE_PROJECT_CODE_THRESHOLD = 500;
+
 export function CodeDrawer() {
-  const { project, drawer, setDrawer, setProject } = useGanttStore();
+  const { project, itemCount, drawer, setDrawer, setProject } = useGanttStore();
   const isDark = project.settings.theme === 'dark';
   const theme = THEME_TOKENS[project.settings.theme];
+  const isLargeProject = itemCount > LARGE_PROJECT_CODE_THRESHOLD;
 
   const [format, setFormat] = useState<'yaml' | 'json'>('yaml');
   const [source, setSource] = useState('');
@@ -29,6 +32,19 @@ export function CodeDrawer() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
+
+  // When opening on a large project (> 500 items), default to JSON (much faster than YAML)
+  useEffect(() => {
+    if (drawer === 'code' && !wasOpenRef.current) {
+      wasOpenRef.current = true;
+      if (isLargeProject && format === 'yaml') {
+        setFormat('json');
+      }
+    } else if (drawer !== 'code') {
+      wasOpenRef.current = false;
+    }
+  }, [drawer, isLargeProject, format]);
 
   // Re-sync code text from visual project when not actively editing invalid syntax
   useEffect(() => {
@@ -48,9 +64,22 @@ export function CodeDrawer() {
     setSource(nextFmt === 'yaml' ? exportToYaml(project) : exportToJson(project));
   };
 
+  const applySource = (val: string) => {
+    const result = format === 'yaml' ? parseFromYaml(val) : parseFromJson(val);
+    if (result.ok) {
+      setError(null);
+      setDirty(false);
+      setProject(result.project, true);
+    } else {
+      setError(result.error);
+    }
+  };
+
   const handleTextChange = (val: string) => {
     setSource(val);
     setDirty(true);
+    // For large projects, avoid blocking the main thread on every keystroke; user clicks Apply
+    if (isLargeProject) return;
     const result = format === 'yaml' ? parseFromYaml(val) : parseFromJson(val);
     if (result.ok) {
       setError(null);
@@ -137,10 +166,19 @@ export function CodeDrawer() {
             ))}
           </div>
 
-          {!error ? (
+          {isLargeProject && dirty ? (
+            <button
+              type="button"
+              onClick={() => applySource(source)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
+            >
+              <Check className="w-3 h-3" />
+              Apply changes
+            </button>
+          ) : !error ? (
             <span className="inline-flex items-center gap-1 text-[11px] text-emerald-500 font-medium">
               <Check className="w-3.5 h-3.5" />
-              Live synced
+              {isLargeProject ? 'Manual apply mode' : 'Live synced'}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 text-[11px] text-rose-500 font-medium">
@@ -230,7 +268,7 @@ export function CodeDrawer() {
         value={source}
         onChange={(e) => handleTextChange(e.target.value)}
         onBlur={() => {
-          if (!error) setDirty(false);
+          if (!error && !isLargeProject) setDirty(false);
         }}
         spellCheck={false}
         className={`flex-1 w-full p-4 font-mono-code text-xs leading-relaxed resize-none focus:outline-none ${
