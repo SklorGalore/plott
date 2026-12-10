@@ -28,7 +28,7 @@ describe('App UI integration', () => {
     fireEvent.change(hexInput, { target: { value: '#14B8A6' } });
     expect(hexInput.value).toBe('#14B8A6');
 
-    fireEvent.click(screen.getByLabelText('Charm Lightning / Transmission'));
+    fireEvent.click(screen.getByLabelText('Charm Launch / Release'));
     expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy();
 
     // Search full Lucide catalog in Inspector charm picker

@@ -160,7 +160,7 @@ interface CharmPickerProps {
 
 const CATEGORY_TABS: { id: 'all' | CharmCategory; label: string }[] = [
   { id: 'all', label: 'Curated' },
-  { id: 'grid', label: 'Grid' },
+  { id: 'project', label: 'Project' },
   { id: 'status', label: 'Status' },
   { id: 'ops', label: 'Ops' },
 ];
@@ -323,7 +323,7 @@ export function CharmPicker({
             setCustomGlyph(v);
             if (v.trim()) onChange(v.trim());
           }}
-          placeholder="Or type emoji (⚡ 🏭)…"
+          placeholder="Or type emoji (🚀 ✅ 🎯)…"
           className={`flex-1 min-w-0 rounded-md border px-2 py-1 text-[11px] focus:outline-none ${
             isDark
               ? 'bg-[#090B0E] border-[#252D3C] text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-400'

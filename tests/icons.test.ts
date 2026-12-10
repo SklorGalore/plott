@@ -15,13 +15,14 @@ import { renderStandaloneSvg } from '@/core/renderSvg';
 import { PROJECT_TEMPLATES } from '@/core/templates';
 
 describe('charms / icons for categories', () => {
-  it('exposes built-in grid, status, and ops vector charms', () => {
+  it('exposes built-in project, status, and ops vector charms', () => {
     expect(CHARM_ICONS.length).toBeGreaterThanOrEqual(24);
-    expect(getCharmById('zap')?.category).toBe('grid');
-    expect(getCharmById('flame')?.category).toBe('grid');
+    expect(getCharmById('rocket')?.category).toBe('project');
+    expect(getCharmById('target')?.category).toBe('project');
     expect(getCharmById('check')?.category).toBe('status');
-    expect(getCharmById('rocket')?.category).toBe('ops');
-    expect(getCharmById('⚡')).toBeNull();
+    expect(getCharmById('flame')?.category).toBe('status');
+    expect(getCharmById('zap')?.category).toBe('ops');
+    expect(getCharmById('🚀')).toBeNull();
   });
 
   it('renders built-in vector charms and custom emoji glyphs deterministically in SVG', () => {

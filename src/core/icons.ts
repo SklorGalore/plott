@@ -1,7 +1,7 @@
 import dynamicIconImports from 'lucide-react/dynamicIconImports';
 import type { GanttItem, GanttProject } from './types';
 
-export type CharmCategory = 'grid' | 'status' | 'ops';
+export type CharmCategory = 'project' | 'status' | 'ops';
 
 export interface CharmDefinition {
   id: string;
@@ -12,106 +12,86 @@ export interface CharmDefinition {
 }
 
 export const CHARM_ICONS: readonly CharmDefinition[] = [
-  // Grid & Energy
+  // Project & Planning
   {
-    id: 'zap',
-    label: 'Lightning / Transmission',
-    category: 'grid',
-    elements: ['<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'],
-  },
-  {
-    id: 'factory',
-    label: 'Generation Plant',
-    category: 'grid',
+    id: 'rocket',
+    label: 'Launch / Release',
+    category: 'project',
     elements: [
-      '<path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>',
-      '<path d="M17 18h1"/>',
-      '<path d="M12 18h1"/>',
-      '<path d="M7 18h1"/>',
+      '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/>',
+      '<path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>',
     ],
   },
   {
-    id: 'plug',
-    label: 'Substation / Tie',
-    category: 'grid',
+    id: 'compass',
+    label: 'Discovery / Strategy',
+    category: 'project',
     elements: [
-      '<path d="M12 22v-5"/>',
-      '<path d="M9 8V2"/>',
-      '<path d="M15 8V2"/>',
-      '<path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+      '<circle cx="12" cy="12" r="10"/>',
+      '<polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
     ],
   },
   {
-    id: 'flame',
-    label: 'Thermal / Forced',
-    category: 'grid',
+    id: 'sparkles',
+    label: 'Design / Feature',
+    category: 'project',
     elements: [
-      '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+      '<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>',
     ],
   },
   {
-    id: 'wind',
-    label: 'Wind',
-    category: 'grid',
+    id: 'code',
+    label: 'Engineering',
+    category: 'project',
     elements: [
-      '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/>',
-      '<path d="M9.6 4.6A2 2 0 1 1 11 8H2"/>',
-      '<path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+      '<polyline points="16 18 22 12 16 6"/>',
+      '<polyline points="8 6 2 12 8 18"/>',
     ],
   },
   {
-    id: 'sun',
-    label: 'Solar',
-    category: 'grid',
+    id: 'layers',
+    label: 'Architecture / Stack',
+    category: 'project',
     elements: [
-      '<circle cx="12" cy="12" r="4"/>',
-      '<path d="M12 2v2"/>',
-      '<path d="M12 20v2"/>',
-      '<path d="m4.93 4.93 1.41 1.41"/>',
-      '<path d="m17.66 17.66 1.41 1.41"/>',
-      '<path d="M2 12h2"/>',
-      '<path d="M20 12h2"/>',
-      '<path d="m6.34 17.66-1.41 1.41"/>',
-      '<path d="m19.07 4.93-1.41 1.41"/>',
+      '<polygon points="12 2 2 7 12 12 22 7 12 2"/>',
+      '<polyline points="2 17 12 22 22 17"/>',
+      '<polyline points="2 12 12 17 22 12"/>',
     ],
   },
   {
-    id: 'battery',
-    label: 'Battery / Storage',
-    category: 'grid',
+    id: 'target',
+    label: 'Goal / Objective',
+    category: 'project',
     elements: [
-      '<rect width="16" height="10" x="2" y="7" rx="2" ry="2"/>',
-      '<line x1="22" x2="22" y1="11" y2="13"/>',
-      '<line x1="6" x2="6" y1="11" y2="13"/>',
-      '<line x1="10" x2="10" y1="11" y2="13"/>',
-    ],
-  },
-  {
-    id: 'droplets',
-    label: 'Hydro / Cooling',
-    category: 'grid',
-    elements: [
-      '<path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05z"/>',
-      '<path d="M12.56 6.6A10.97 10.97 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"/>',
-    ],
-  },
-  {
-    id: 'radio',
-    label: 'SCADA / Telemetry',
-    category: 'grid',
-    elements: [
-      '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/>',
-      '<path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/>',
+      '<circle cx="12" cy="12" r="10"/>',
+      '<circle cx="12" cy="12" r="6"/>',
       '<circle cx="12" cy="12" r="2"/>',
-      '<path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/>',
-      '<path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+    ],
+  },
+  {
+    id: 'users',
+    label: 'Team / People',
+    category: 'project',
+    elements: [
+      '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>',
+      '<path d="M16 3.128a4 4 0 0 1 0 7.744"/>',
+      '<path d="M22 21v-2a4 4 0 0 0-3-3.87"/>',
+      '<circle cx="9" cy="7" r="4"/>',
+    ],
+  },
+  {
+    id: 'folder',
+    label: 'Workstream / Phase',
+    category: 'project',
+    elements: [
+      '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
     ],
   },
 
-  // Status & Reliability
+  // Status & Milestones
   {
     id: 'check',
-    label: 'Approved / Done',
+    label: 'Done / Approved',
     category: 'status',
     elements: [
       '<circle cx="12" cy="12" r="10"/>',
@@ -120,7 +100,7 @@ export const CHARM_ICONS: readonly CharmDefinition[] = [
   },
   {
     id: 'clock',
-    label: 'Pending / Waiting',
+    label: 'In Progress / Pending',
     category: 'status',
     elements: [
       '<circle cx="12" cy="12" r="10"/>',
@@ -128,30 +108,14 @@ export const CHARM_ICONS: readonly CharmDefinition[] = [
     ],
   },
   {
-    id: 'alert',
-    label: 'Warning / Derate',
+    id: 'calendar',
+    label: 'Scheduled / Window',
     category: 'status',
     elements: [
-      '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>',
-      '<path d="M12 9v4"/>',
-      '<path d="M12 17h.01"/>',
-    ],
-  },
-  {
-    id: 'shield',
-    label: 'Reliability / Compliance',
-    category: 'status',
-    elements: [
-      '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
-    ],
-  },
-  {
-    id: 'lock',
-    label: 'Freeze / Lock',
-    category: 'status',
-    elements: [
-      '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>',
-      '<path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+      '<rect width="18" height="18" x="3" y="4" rx="2" ry="2"/>',
+      '<line x1="16" x2="16" y1="2" y2="6"/>',
+      '<line x1="8" x2="8" y1="2" y2="6"/>',
+      '<line x1="3" x2="21" y1="10" y2="10"/>',
     ],
   },
   {
@@ -163,11 +127,46 @@ export const CHARM_ICONS: readonly CharmDefinition[] = [
       '<line x1="4" x2="4" y1="22" y2="15"/>',
     ],
   },
+  {
+    id: 'alert',
+    label: 'At Risk / Warning',
+    category: 'status',
+    elements: [
+      '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>',
+      '<path d="M12 9v4"/>',
+      '<path d="M12 17h.01"/>',
+    ],
+  },
+  {
+    id: 'flame',
+    label: 'Urgent / Blocker',
+    category: 'status',
+    elements: [
+      '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+    ],
+  },
+  {
+    id: 'shield',
+    label: 'Review / Security',
+    category: 'status',
+    elements: [
+      '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+    ],
+  },
+  {
+    id: 'lock',
+    label: 'Frozen / Locked',
+    category: 'status',
+    elements: [
+      '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>',
+      '<path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    ],
+  },
 
-  // Operations & Projects
+  // Operations & Delivery
   {
     id: 'wrench',
-    label: 'Maintenance / Field',
+    label: 'Maintenance / Fix',
     category: 'ops',
     elements: [
       '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
@@ -175,7 +174,7 @@ export const CHARM_ICONS: readonly CharmDefinition[] = [
   },
   {
     id: 'cog',
-    label: 'Turbine / Mechanical',
+    label: 'Operations / Systems',
     category: 'ops',
     elements: [
       '<circle cx="12" cy="12" r="3"/>',
@@ -190,55 +189,47 @@ export const CHARM_ICONS: readonly CharmDefinition[] = [
     ],
   },
   {
-    id: 'rocket',
-    label: 'Launch / Release',
+    id: 'bug',
+    label: 'Bug / Issue',
     category: 'ops',
     elements: [
-      '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/>',
-      '<path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/>',
+      '<path d="m8 2 1.88 1.88"/>',
+      '<path d="M14.12 3.88 16 2"/>',
+      '<path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/>',
+      '<path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/>',
+      '<path d="M12 20v-9"/>',
+      '<path d="M6.53 9C4.6 8.8 3 7.1 3 5"/>',
+      '<path d="M6 13H2"/>',
+      '<path d="M3 21c0-2.1 1.7-3.9 3.8-4"/>',
+      '<path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/>',
+      '<path d="M22 13h-4"/>',
+      '<path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/>',
     ],
   },
   {
-    id: 'sparkles',
-    label: 'Design / Feature',
+    id: 'megaphone',
+    label: 'Marketing / Comms',
     category: 'ops',
     elements: [
-      '<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>',
+      '<path d="m3 11 18-5v12L3 14v-3z"/>',
+      '<path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
     ],
   },
   {
-    id: 'code',
-    label: 'Engineering',
+    id: 'file-text',
+    label: 'Docs / Spec',
     category: 'ops',
     elements: [
-      '<polyline points="16 18 22 12 16 6"/>',
-      '<polyline points="8 6 2 12 8 18"/>',
-    ],
-  },
-  {
-    id: 'layers',
-    label: 'Architecture / Stack',
-    category: 'ops',
-    elements: [
-      '<polygon points="12 2 2 7 12 12 22 7 12 2"/>',
-      '<polyline points="2 17 12 22 22 17"/>',
-      '<polyline points="2 12 12 17 22 12"/>',
-    ],
-  },
-  {
-    id: 'calendar',
-    label: 'Planned Window',
-    category: 'ops',
-    elements: [
-      '<rect width="18" height="18" x="3" y="4" rx="2" ry="2"/>',
-      '<line x1="16" x2="16" y1="2" y2="6"/>',
-      '<line x1="8" x2="8" y1="2" y2="6"/>',
-      '<line x1="3" x2="21" y1="10" y2="10"/>',
+      '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>',
+      '<path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+      '<path d="M10 9H8"/>',
+      '<path d="M16 13H8"/>',
+      '<path d="M16 17H8"/>',
     ],
   },
   {
     id: 'building',
-    label: 'Facility / Site',
+    label: 'Site / Organization',
     category: 'ops',
     elements: [
       '<rect width="16" height="20" x="4" y="2" rx="2" ry="2"/>',
@@ -253,12 +244,17 @@ export const CHARM_ICONS: readonly CharmDefinition[] = [
     ],
   },
   {
-    id: 'compass',
-    label: 'Discovery / Strategy',
+    id: 'zap',
+    label: 'High Impact / Power',
+    category: 'ops',
+    elements: ['<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'],
+  },
+  {
+    id: 'star',
+    label: 'Highlight / Key',
     category: 'ops',
     elements: [
-      '<circle cx="12" cy="12" r="10"/>',
-      '<polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+      '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
     ],
   },
 ] as const;
@@ -266,6 +262,49 @@ export const CHARM_ICONS: readonly CharmDefinition[] = [
 const CHARM_MAP = new Map<string, CharmDefinition>(
   CHARM_ICONS.map((c) => [c.id, c]),
 );
+
+/**
+ * Additional pre-bundled SVG primitives for icons referenced by starter templates
+ * (so synchronous SVG exports never wait on dynamic imports for bundled templates).
+ */
+const EXTRA_BUILTIN_ELEMENTS = new Map<string, string[]>([
+  [
+    'factory',
+    [
+      '<path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>',
+      '<path d="M17 18h1"/>',
+      '<path d="M12 18h1"/>',
+      '<path d="M7 18h1"/>',
+    ],
+  ],
+  [
+    'plug',
+    [
+      '<path d="M12 22v-5"/>',
+      '<path d="M9 8V2"/>',
+      '<path d="M15 8V2"/>',
+      '<path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+    ],
+  ],
+  [
+    'wind',
+    [
+      '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/>',
+      '<path d="M9.6 4.6A2 2 0 1 1 11 8H2"/>',
+      '<path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+    ],
+  ],
+  [
+    'radio',
+    [
+      '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/>',
+      '<path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/>',
+      '<circle cx="12" cy="12" r="2"/>',
+      '<path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/>',
+      '<path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+    ],
+  ],
+]);
 
 // ---------------------------------------------------------------------------
 // Full Lucide Dynamic Icon Support (1,800+ icons, lazy-loaded & cached)
@@ -348,6 +387,8 @@ export function getIconElementsSync(icon: string | undefined | null): string[] |
   const key = normalizeIconName(icon);
   const builtIn = CHARM_MAP.get(key);
   if (builtIn) return builtIn.elements;
+  const extraBuiltIn = EXTRA_BUILTIN_ELEMENTS.get(key);
+  if (extraBuiltIn) return extraBuiltIn;
   return loadedLucideCache.get(key) ?? null;
 }
 
@@ -360,6 +401,8 @@ export async function loadLucideIconElements(
   const key = normalizeIconName(icon);
   const builtIn = CHARM_MAP.get(key);
   if (builtIn) return builtIn.elements;
+  const extraBuiltIn = EXTRA_BUILTIN_ELEMENTS.get(key);
+  if (extraBuiltIn) return extraBuiltIn;
 
   const cached = loadedLucideCache.get(key);
   if (cached) return cached;
