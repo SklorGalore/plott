@@ -2,7 +2,18 @@ import yaml from 'js-yaml';
 import { validateProjectData, type ValidationResult } from './schema';
 import type { GanttItem, GanttProject } from './types';
 
+function cleanMeta(meta?: Record<string, string>): Record<string, string> | undefined {
+  if (!meta) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(meta)) {
+    if (k.trim() && v.trim()) out[k.trim()] = v.trim();
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function stripEmptyFields(item: GanttItem): Record<string, unknown> {
+  const cleanedMeta = cleanMeta(item.meta);
+
   if (item.type === 'group') {
     const out: Record<string, unknown> = {
       id: item.id,
@@ -10,6 +21,7 @@ function stripEmptyFields(item: GanttItem): Record<string, unknown> {
       name: item.name,
     };
     if (item.color) out.color = item.color;
+    if (cleanedMeta) out.meta = cleanedMeta;
     if (item.collapsed) out.collapsed = true;
     out.children = item.children.map(stripEmptyFields);
     return out;
@@ -29,6 +41,7 @@ function stripEmptyFields(item: GanttItem): Record<string, unknown> {
     if (item.color) out.color = item.color;
     if (item.assignee && item.assignee.trim()) out.assignee = item.assignee.trim();
     if (item.notes && item.notes.trim()) out.notes = item.notes.trim();
+    if (cleanedMeta) out.meta = cleanedMeta;
     if (item.dependsOn && item.dependsOn.length > 0) out.dependsOn = [...item.dependsOn];
     if (item.collapsed) out.collapsed = true;
     if (item.children && item.children.length > 0) {
@@ -46,6 +59,7 @@ function stripEmptyFields(item: GanttItem): Record<string, unknown> {
   if (item.color) out.color = item.color;
   if (item.assignee && item.assignee.trim()) out.assignee = item.assignee.trim();
   if (item.notes && item.notes.trim()) out.notes = item.notes.trim();
+  if (cleanedMeta) out.meta = cleanedMeta;
   if (item.dependsOn && item.dependsOn.length > 0) out.dependsOn = [...item.dependsOn];
   return out;
 }

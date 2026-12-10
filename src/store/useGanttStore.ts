@@ -24,7 +24,14 @@ import {
   removeDependencyLink,
   updateItemById,
 } from '@/core/tree';
-import type { GanttItem, GanttProject, ProjectSettings } from '@/core/types';
+import {
+  EMPTY_FILTER,
+  type FilterState,
+  type GanttItem,
+  type GanttProject,
+  type ItemColor,
+  type ProjectSettings,
+} from '@/core/types';
 
 const STORAGE_KEY = 'p-gantt:v1:project';
 const MAX_HISTORY = 50;
@@ -37,14 +44,16 @@ interface StoreState {
   future: GanttProject[];
   selectedId: string | null;
   drawer: DrawerMode;
+  filter: FilterState;
 }
 
 type Action =
-  | { type: 'SET_PROJECT'; project: GanttProject; pushHistory?: boolean }
-  | { type: 'APPEND_ITEMS'; items: GanttItem[] }
+  | { type: 'SET_PROJECT'; project: GanttProject; pushHistory?: boolean; resetFilter?: boolean }
+  | { type: 'APPEND_ITEMS'; items: GanttItem[]; extraColumns?: string[] }
   | { type: 'UPDATE_META'; title?: string; subtitle?: string }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<ProjectSettings> }
   | { type: 'UPDATE_ITEM'; id: string; updater: (item: GanttItem) => GanttItem }
+  | { type: 'SET_ITEM_META'; id: string; key: string; value: string | null }
   | { type: 'ADD_ITEM'; parentId: string | null; item: GanttItem; select?: boolean }
   | { type: 'DELETE_ITEM'; id: string }
   | { type: 'DUPLICATE_ITEM'; id: string }
@@ -53,6 +62,14 @@ type Action =
   | { type: 'OUTDENT_ITEM'; id: string }
   | { type: 'ADD_DEPENDENCY'; fromId: string; toId: string }
   | { type: 'REMOVE_DEPENDENCY'; fromId: string; toId: string }
+  | { type: 'TOGGLE_VISIBLE_COLUMN'; field: string }
+  | { type: 'ADD_VISIBLE_COLUMN'; field: string }
+  | { type: 'SET_COLOR_BY_FIELD'; field: string | null }
+  | { type: 'SET_FIELD_VALUE_COLOR'; field: string; value: string; color: ItemColor | null }
+  | { type: 'SET_FILTER_QUERY'; query: string }
+  | { type: 'TOGGLE_FILTER_VALUE'; field: string; value: string }
+  | { type: 'CLEAR_FILTER_FIELD'; field: string }
+  | { type: 'CLEAR_FILTERS' }
   | { type: 'TOGGLE_COLLAPSE'; id: string }
   | { type: 'SELECT'; id: string | null }
   | { type: 'SET_DRAWER'; drawer: DrawerMode }
@@ -130,6 +147,7 @@ function reducer(state: StoreState, action: Action): StoreState {
       return {
         ...next,
         selectedId: stillExists ? next.selectedId : null,
+        filter: action.resetFilter ? EMPTY_FILTER : next.filter,
       };
     }
 
@@ -137,8 +155,21 @@ function reducer(state: StoreState, action: Action): StoreState {
       if (action.items.length === 0) return state;
       const existingIds = collectAllIds(state.project.items);
       const safeIncoming = remapCollidingIds(action.items, existingIds);
+      const existingCols = state.project.settings.visibleColumns ?? [];
+      const mergedCols = [...existingCols];
+      if (action.extraColumns) {
+        for (const col of action.extraColumns) {
+          if (!mergedCols.includes(col) && mergedCols.length < 4) {
+            mergedCols.push(col);
+          }
+        }
+      }
       return commitProject(state, {
         ...state.project,
+        settings: {
+          ...state.project.settings,
+          visibleColumns: mergedCols,
+        },
         items: [...state.project.items, ...safeIncoming],
       });
     }
@@ -162,6 +193,25 @@ function reducer(state: StoreState, action: Action): StoreState {
 
     case 'UPDATE_ITEM': {
       const nextItems = updateItemById(state.project.items, action.id, action.updater);
+      if (nextItems === state.project.items) return state;
+      return commitProject(state, { ...state.project, items: nextItems });
+    }
+
+    case 'SET_ITEM_META': {
+      const key = action.key.trim();
+      if (!key) return state;
+      const nextItems = updateItemById(state.project.items, action.id, (item) => {
+        const nextMeta: Record<string, string> = { ...(item.meta ?? {}) };
+        if (action.value === null || action.value.trim() === '') {
+          delete nextMeta[key];
+        } else {
+          nextMeta[key] = action.value.trim();
+        }
+        return {
+          ...item,
+          meta: Object.keys(nextMeta).length > 0 ? nextMeta : undefined,
+        };
+      });
       if (nextItems === state.project.items) return state;
       return commitProject(state, { ...state.project, items: nextItems });
     }
@@ -221,6 +271,101 @@ function reducer(state: StoreState, action: Action): StoreState {
       if (nextItems === state.project.items) return state;
       return commitProject(state, { ...state.project, items: nextItems });
     }
+
+    case 'TOGGLE_VISIBLE_COLUMN': {
+      const current = state.project.settings.visibleColumns ?? [];
+      const nextCols = current.includes(action.field)
+        ? current.filter((c) => c !== action.field)
+        : [...current, action.field];
+      return commitProject(
+        state,
+        {
+          ...state.project,
+          settings: { ...state.project.settings, visibleColumns: nextCols },
+        },
+        false,
+      );
+    }
+
+    case 'ADD_VISIBLE_COLUMN': {
+      const col = action.field.trim();
+      if (!col) return state;
+      const current = state.project.settings.visibleColumns ?? [];
+      if (current.includes(col)) return state;
+      return commitProject(
+        state,
+        {
+          ...state.project,
+          settings: { ...state.project.settings, visibleColumns: [...current, col] },
+        },
+        false,
+      );
+    }
+
+    case 'SET_COLOR_BY_FIELD':
+      return commitProject(
+        state,
+        {
+          ...state.project,
+          settings: { ...state.project.settings, colorByField: action.field },
+        },
+        false,
+      );
+
+    case 'SET_FIELD_VALUE_COLOR': {
+      const prevMap = state.project.settings.colorFieldMap ?? {};
+      const fieldMap = { ...(prevMap[action.field] ?? {}) };
+      if (action.color === null) {
+        delete fieldMap[action.value];
+      } else {
+        fieldMap[action.value] = action.color;
+      }
+      const nextMap = { ...prevMap, [action.field]: fieldMap };
+      if (Object.keys(fieldMap).length === 0) delete nextMap[action.field];
+      return commitProject(
+        state,
+        {
+          ...state.project,
+          settings: { ...state.project.settings, colorFieldMap: nextMap },
+        },
+        false,
+      );
+    }
+
+    case 'SET_FILTER_QUERY':
+      return {
+        ...state,
+        filter: { ...state.filter, query: action.query },
+      };
+
+    case 'TOGGLE_FILTER_VALUE': {
+      const existing = state.filter.fields[action.field] ?? [];
+      const nextVals = existing.includes(action.value)
+        ? existing.filter((v) => v !== action.value)
+        : [...existing, action.value];
+      const nextFields = { ...state.filter.fields };
+      if (nextVals.length === 0) delete nextFields[action.field];
+      else nextFields[action.field] = nextVals;
+      return {
+        ...state,
+        filter: { ...state.filter, fields: nextFields },
+      };
+    }
+
+    case 'CLEAR_FILTER_FIELD': {
+      const nextFields = { ...state.filter.fields };
+      delete nextFields[action.field];
+      return {
+        ...state,
+        filter: { ...state.filter, fields: nextFields },
+      };
+    }
+
+    case 'CLEAR_FILTERS':
+      return {
+        ...state,
+        filter: EMPTY_FILTER,
+      };
 
     case 'TOGGLE_COLLAPSE': {
       const nextItems = updateItemById(state.project.items, action.id, (item) => {
@@ -291,13 +436,15 @@ interface GanttContextValue {
   selectedId: string | null;
   selectedItem: GanttItem | null;
   drawer: DrawerMode;
+  filter: FilterState;
   canUndo: boolean;
   canRedo: boolean;
-  setProject: (project: GanttProject, pushHistory?: boolean) => void;
-  appendItems: (items: GanttItem[]) => void;
+  setProject: (project: GanttProject, pushHistory?: boolean, resetFilter?: boolean) => void;
+  appendItems: (items: GanttItem[], extraColumns?: string[]) => void;
   updateMeta: (meta: { title?: string; subtitle?: string }) => void;
   updateSettings: (patch: Partial<ProjectSettings>) => void;
   updateItem: (id: string, updater: (item: GanttItem) => GanttItem) => void;
+  setItemMeta: (id: string, key: string, value: string | null) => void;
   addItem: (parentId: string | null, item: GanttItem, select?: boolean) => void;
   deleteItem: (id: string) => void;
   duplicateItem: (id: string) => void;
@@ -306,6 +453,14 @@ interface GanttContextValue {
   outdent: (id: string) => void;
   addDependency: (fromId: string, toId: string) => void;
   removeDependency: (fromId: string, toId: string) => void;
+  toggleVisibleColumn: (field: string) => void;
+  addVisibleColumn: (field: string) => void;
+  setColorByField: (field: string | null) => void;
+  setFieldValueColor: (field: string, value: string, color: ItemColor | null) => void;
+  setFilterQuery: (query: string) => void;
+  toggleFilterValue: (field: string, value: string) => void;
+  clearFilterField: (field: string) => void;
+  clearFilters: () => void;
   toggleCollapse: (id: string) => void;
   selectItem: (id: string | null) => void;
   setDrawer: (drawer: DrawerMode) => void;
@@ -322,6 +477,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     future: [],
     selectedId: null,
     drawer: 'none' as DrawerMode,
+    filter: EMPTY_FILTER,
   }));
 
   useEffect(() => {
@@ -338,12 +494,13 @@ export function GanttProvider({ children }: { children: ReactNode }) {
   }, [state.project]);
 
   const setProject = useCallback(
-    (project: GanttProject, pushHistory = true) =>
-      dispatch({ type: 'SET_PROJECT', project, pushHistory }),
+    (project: GanttProject, pushHistory = true, resetFilter = true) =>
+      dispatch({ type: 'SET_PROJECT', project, pushHistory, resetFilter }),
     [],
   );
   const appendItems = useCallback(
-    (items: GanttItem[]) => dispatch({ type: 'APPEND_ITEMS', items }),
+    (items: GanttItem[], extraColumns?: string[]) =>
+      dispatch({ type: 'APPEND_ITEMS', items, extraColumns }),
     [],
   );
   const updateMeta = useCallback(
@@ -358,6 +515,11 @@ export function GanttProvider({ children }: { children: ReactNode }) {
   const updateItem = useCallback(
     (id: string, updater: (item: GanttItem) => GanttItem) =>
       dispatch({ type: 'UPDATE_ITEM', id, updater }),
+    [],
+  );
+  const setItemMeta = useCallback(
+    (id: string, key: string, value: string | null) =>
+      dispatch({ type: 'SET_ITEM_META', id, key, value }),
     [],
   );
   const addItem = useCallback(
@@ -384,6 +546,36 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     (fromId: string, toId: string) => dispatch({ type: 'REMOVE_DEPENDENCY', fromId, toId }),
     [],
   );
+  const toggleVisibleColumn = useCallback(
+    (field: string) => dispatch({ type: 'TOGGLE_VISIBLE_COLUMN', field }),
+    [],
+  );
+  const addVisibleColumn = useCallback(
+    (field: string) => dispatch({ type: 'ADD_VISIBLE_COLUMN', field }),
+    [],
+  );
+  const setColorByField = useCallback(
+    (field: string | null) => dispatch({ type: 'SET_COLOR_BY_FIELD', field }),
+    [],
+  );
+  const setFieldValueColor = useCallback(
+    (field: string, value: string, color: ItemColor | null) =>
+      dispatch({ type: 'SET_FIELD_VALUE_COLOR', field, value, color }),
+    [],
+  );
+  const setFilterQuery = useCallback(
+    (query: string) => dispatch({ type: 'SET_FILTER_QUERY', query }),
+    [],
+  );
+  const toggleFilterValue = useCallback(
+    (field: string, value: string) => dispatch({ type: 'TOGGLE_FILTER_VALUE', field, value }),
+    [],
+  );
+  const clearFilterField = useCallback(
+    (field: string) => dispatch({ type: 'CLEAR_FILTER_FIELD', field }),
+    [],
+  );
+  const clearFilters = useCallback(() => dispatch({ type: 'CLEAR_FILTERS' }), []);
   const toggleCollapse = useCallback(
     (id: string) => dispatch({ type: 'TOGGLE_COLLAPSE', id }),
     [],
@@ -407,6 +599,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       selectedId: state.selectedId,
       selectedItem,
       drawer: state.drawer,
+      filter: state.filter,
       canUndo: state.past.length > 0,
       canRedo: state.future.length > 0,
       setProject,
@@ -414,6 +607,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       updateMeta,
       updateSettings,
       updateItem,
+      setItemMeta,
       addItem,
       deleteItem,
       duplicateItem,
@@ -422,6 +616,14 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       outdent,
       addDependency,
       removeDependency,
+      toggleVisibleColumn,
+      addVisibleColumn,
+      setColorByField,
+      setFieldValueColor,
+      setFilterQuery,
+      toggleFilterValue,
+      clearFilterField,
+      clearFilters,
       toggleCollapse,
       selectItem,
       setDrawer,
@@ -433,6 +635,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       state.selectedId,
       selectedItem,
       state.drawer,
+      state.filter,
       state.past.length,
       state.future.length,
       setProject,
@@ -440,6 +643,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       updateMeta,
       updateSettings,
       updateItem,
+      setItemMeta,
       addItem,
       deleteItem,
       duplicateItem,
@@ -448,6 +652,14 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       outdent,
       addDependency,
       removeDependency,
+      toggleVisibleColumn,
+      addVisibleColumn,
+      setColorByField,
+      setFieldValueColor,
+      setFilterQuery,
+      toggleFilterValue,
+      clearFilterField,
+      clearFilters,
       toggleCollapse,
       selectItem,
       setDrawer,

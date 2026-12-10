@@ -1,7 +1,7 @@
 import { formatShortDate } from './dates';
 import { computeChartLayout, estimateTextWidth, type LayoutOptions } from './layout';
+import { buildLegendEntries, getItemFieldValue } from './metadata';
 import { getSwatch, THEME_TOKENS } from './themes';
-import { collectUsedColors } from './tree';
 import { DEFAULT_EXPORT_OPTIONS, type ExportOptions, type GanttProject } from './types';
 
 function escapeXml(str: string): string {
@@ -33,11 +33,17 @@ export function renderStandaloneSvg(
   const theme = THEME_TOKENS[settings.theme];
 
   const pad = options.background === 'card' ? options.padding : 8;
-  const sidebarW = options.sidebarWidth;
+  const visibleColumns = settings.visibleColumns ?? [];
+  const colWidth = 84;
+  const dateColWidth = 58;
+  const metaTotalWidth = visibleColumns.length * colWidth;
+  const nameColWidth = Math.max(250, options.sidebarWidth - dateColWidth);
+  const sidebarW = nameColWidth + metaTotalWidth + dateColWidth;
+
   const titleBlockH = options.includeHeader ? (project.subtitle ? 64 : 44) : 0;
 
-  const usedColors = collectUsedColors(layout.rows);
-  const showLegend = options.includeLegend && settings.showLegend && usedColors.length > 0;
+  const legend = buildLegendEntries(layout.rows, project);
+  const showLegend = options.includeLegend && settings.showLegend && legend.entries.length > 0;
   const legendH = showLegend ? 38 : 0;
 
   // Ensure right overflow labels aren't clipped in export
@@ -75,7 +81,6 @@ export function renderStandaloneSvg(
     .pg-num { font-variant-numeric: tabular-nums; }
   </style>`);
 
-  // Clip path for rounded chart frame
   parts.push(
     `<clipPath id="pg-chart-clip"><rect x="${chartX}" y="${chartY}" width="${chartBoxW}" height="${chartBoxH}" rx="10" ry="10"/></clipPath>`,
   );
@@ -83,7 +88,6 @@ export function renderStandaloneSvg(
     `<clipPath id="pg-timeline-clip"><rect x="${timelineX}" y="${bodyY}" width="${effectiveTimelineW}" height="${layout.bodyHeight}"/></clipPath>`,
   );
 
-  // Per-bar clip paths for clean rounded progress fills
   for (const geom of layout.rowGeometries) {
     if (geom.kind === 'task' && geom.progressWidth > 0) {
       const rx = geom.row.depth >= 2 ? 5 : 6;
@@ -126,12 +130,33 @@ export function renderStandaloneSvg(
     `<rect x="${chartX}" y="${chartY}" width="${chartBoxW}" height="${layout.headerHeight}" fill="${theme.headerBg}"/>`,
   );
 
-  // Sidebar column header label
+  // Sidebar column headers (Name + dynamic visible metadata columns + Date)
+  const headerBaselineY = chartY + layout.headerHeight - 13;
   parts.push(
-    `<text x="${chartX + 16}" y="${chartY + layout.headerHeight - 13}" fill="${theme.textMuted}" font-size="11" font-weight="600" letter-spacing="0.06em">WORKSTREAM / TASK</text>`,
+    `<text x="${chartX + 16}" y="${headerBaselineY}" fill="${theme.textMuted}" font-size="10.5" font-weight="600" letter-spacing="0.06em">WORKSTREAM / TASK</text>`,
   );
 
-  // Alternating row backgrounds & subtle group tint
+  visibleColumns.forEach((colName, cIdx) => {
+    const colX = chartX + nameColWidth + cIdx * colWidth;
+    parts.push(
+      `<line x1="${colX}" y1="${chartY}" x2="${colX}" y2="${chartY + chartBoxH}" stroke="${theme.gridLine}" stroke-width="1"/>`,
+    );
+    parts.push(
+      `<text x="${colX + 8}" y="${headerBaselineY}" fill="${theme.textMuted}" font-size="10" font-weight="600" letter-spacing="0.05em">${escapeXml(truncateText(colName.toUpperCase(), colWidth - 14, 10))}</text>`,
+    );
+  });
+
+  if (visibleColumns.length > 0) {
+    const dateColX = chartX + nameColWidth + metaTotalWidth;
+    parts.push(
+      `<line x1="${dateColX}" y1="${chartY}" x2="${dateColX}" y2="${chartY + chartBoxH}" stroke="${theme.gridLine}" stroke-width="1"/>`,
+    );
+    parts.push(
+      `<text x="${chartX + sidebarW - 10}" y="${headerBaselineY}" text-anchor="end" fill="${theme.textMuted}" font-size="10" font-weight="600" letter-spacing="0.05em">START</text>`,
+    );
+  }
+
+  // Alternating row backgrounds & horizontal hairlines
   for (const geom of layout.rowGeometries) {
     const ry = bodyY + geom.y;
     if (geom.row.item.type === 'group') {
@@ -139,7 +164,6 @@ export function renderStandaloneSvg(
         `<rect x="${chartX}" y="${ry}" width="${chartBoxW}" height="${geom.height}" fill="${theme.rowAltBg}"/>`,
       );
     }
-    // Horizontal subtle row hairline
     parts.push(
       `<line x1="${chartX}" y1="${ry + geom.height}" x2="${chartX + chartBoxW}" y2="${ry + geom.height}" stroke="${theme.gridLine}" stroke-width="1"/>`,
     );
@@ -176,7 +200,6 @@ export function renderStandaloneSvg(
     }
   }
 
-  // Header tier divider
   parts.push(
     `<line x1="${timelineX}" y1="${chartY + layout.topHeaderHeight}" x2="${chartX + chartBoxW}" y2="${chartY + layout.topHeaderHeight}" stroke="${theme.gridLine}" stroke-width="1"/>`,
   );
@@ -207,14 +230,13 @@ export function renderStandaloneSvg(
     }
   }
 
-  // Sidebar rows (left panel)
+  // Sidebar rows (left panel + dynamic metadata columns)
   for (const geom of layout.rowGeometries) {
     const { row } = geom;
     const swatch = getSwatch(settings.palette, row.resolvedColor, settings.theme);
     const indentPx = 16 + row.depth * 16;
     const cy = bodyY + geom.centerY;
 
-    // Subtle vertical hierarchy guides for nested items
     for (let d = 0; d < row.depth; d++) {
       const gx = chartX + 16 + d * 16 + 4;
       parts.push(
@@ -223,48 +245,67 @@ export function renderStandaloneSvg(
     }
 
     if (row.item.type === 'group') {
-      // Colored accent dot
       parts.push(
         `<circle cx="${chartX + indentPx + 4}" cy="${cy}" r="3.5" fill="${swatch.bar}"/>`,
       );
-      const maxTextW = sidebarW - (indentPx + 24) - 12;
+      const maxTextW = nameColWidth - (indentPx + 24);
       parts.push(
         `<text x="${chartX + indentPx + 15}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12.5" font-weight="650">${escapeXml(truncateText(row.item.name, maxTextW, 12.5))}</text>`,
       );
     } else if (row.item.type === 'milestone') {
-      // Mini rotated diamond icon
       const dx = chartX + indentPx + 4;
       parts.push(
         `<rect x="${dx - 3.5}" y="${cy - 3.5}" width="7" height="7" rx="1" fill="${swatch.bar}" transform="rotate(45 ${dx} ${cy})"/>`,
       );
       const dateStr = formatShortDate(row.item.date);
-      const maxTextW = sidebarW - (indentPx + 24) - 56;
+      const maxTextW = nameColWidth - (indentPx + 24);
       parts.push(
         `<text x="${chartX + indentPx + 15}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12" font-weight="550">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
       );
       parts.push(
-        `<text x="${chartX + sidebarW - 12}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10.5" class="pg-num">${escapeXml(dateStr)}</text>`,
+        `<text x="${chartX + sidebarW - 10}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10.5" class="pg-num">${escapeXml(dateStr)}</text>`,
       );
     } else {
-      // Task / Subtask
       parts.push(
         `<rect x="${chartX + indentPx + 1}" y="${cy - 3}" width="6" height="6" rx="2" fill="${swatch.bar}" opacity="${row.depth >= 2 ? '0.75' : '1'}"/>`,
       );
       const dateStr = formatShortDate(row.item.start);
-      const maxTextW = sidebarW - (indentPx + 22) - 56;
+      const maxTextW = nameColWidth - (indentPx + 22);
       parts.push(
         `<text x="${chartX + indentPx + 13}" y="${cy + 4}" fill="${row.depth >= 2 ? theme.textSecondary : theme.textPrimary}" font-size="12" font-weight="${row.depth >= 2 ? '450' : '500'}">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
       );
       parts.push(
-        `<text x="${chartX + sidebarW - 12}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10.5" class="pg-num">${escapeXml(dateStr)}</text>`,
+        `<text x="${chartX + sidebarW - 10}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10.5" class="pg-num">${escapeXml(dateStr)}</text>`,
       );
     }
+
+    // Dynamic metadata column values
+    visibleColumns.forEach((colName, cIdx) => {
+      const val = getItemFieldValue(row.item, colName);
+      if (!val) return;
+      const colX = chartX + nameColWidth + cIdx * colWidth;
+      const isColorDriver = settings.colorByField === colName && row.item.type !== 'group';
+      const display = truncateText(val, colWidth - 18, 10.5);
+
+      if (isColorDriver) {
+        const pillW = Math.min(colWidth - 12, estimateTextWidth(display, 10.5) + 12);
+        parts.push(
+          `<rect x="${colX + 6}" y="${cy - 9}" width="${pillW}" height="18" rx="9" fill="${swatch.softBg}"/>`,
+        );
+        parts.push(
+          `<text x="${colX + 12}" y="${cy + 3.5}" fill="${swatch.softText}" font-size="10.5" font-weight="600" class="pg-num">${escapeXml(display)}</text>`,
+        );
+      } else {
+        parts.push(
+          `<text x="${colX + 8}" y="${cy + 3.5}" fill="${theme.textSecondary}" font-size="10.5" font-weight="500" class="pg-num">${escapeXml(display)}</text>`,
+        );
+      }
+    });
   }
 
   // Timeline dependency arrows, bars, summaries, milestones
   parts.push(`<g clip-path="url(#pg-timeline-clip)">`);
 
-  // Dependency connector arrows (rendered cleanly behind bars)
   if (layout.dependencyEdges.length > 0) {
     parts.push(`<g transform="translate(${timelineX} ${bodyY})" class="pg-dependencies">`);
     for (const edge of layout.dependencyEdges) {
@@ -286,7 +327,6 @@ export function renderStandaloneSvg(
       const bh = geom.barHeight;
       const capH = 5;
 
-      // Sleek editorial bracket summary bar
       parts.push(
         `<path d="M ${bx} ${by + 3} Q ${bx} ${by} ${bx + 3} ${by} H ${bx + bw - 3} Q ${bx + bw} ${by} ${bx + bw} ${by + 3} V ${by + bh + capH} L ${bx + bw - 5} ${by + bh} H ${bx + 5} L ${bx} ${by + bh + capH} Z" fill="${swatch.summaryFill}" opacity="0.28"/>`,
       );
@@ -303,24 +343,20 @@ export function renderStandaloneSvg(
       const by = bodyY + geom.barY;
       const rx = geom.row.depth >= 2 ? 5 : 6;
 
-      // Base bar pill
       parts.push(
         `<rect x="${bx}" y="${by}" width="${geom.barWidth}" height="${geom.barHeight}" rx="${rx}" ry="${rx}" fill="${swatch.bar}" opacity="${geom.row.depth >= 2 ? '0.86' : '0.96'}"/>`,
       );
 
-      // Clipped progress fill
       if (geom.progressWidth > 0) {
         parts.push(
           `<rect x="${bx}" y="${by}" width="${geom.progressWidth}" height="${geom.barHeight}" fill="${swatch.progress}" clip-path="url(#pg-bar-${geom.index})"/>`,
         );
       }
 
-      // Crisp subtle border stroke
       parts.push(
         `<rect x="${bx + 0.5}" y="${by + 0.5}" width="${Math.max(0, geom.barWidth - 1)}" height="${Math.max(0, geom.barHeight - 1)}" rx="${rx}" ry="${rx}" fill="none" stroke="${swatch.border}" stroke-opacity="0.35" stroke-width="1"/>`,
       );
 
-      // Smart label placement
       if (geom.labelPlacement === 'inside') {
         parts.push(
           `<text x="${timelineX + geom.labelX}" y="${bodyY + geom.centerY + 4}" fill="${swatch.textOnBar}" font-size="11.5" font-weight="550">${escapeXml(geom.labelText)}</text>`,
@@ -369,36 +405,40 @@ export function renderStandaloneSvg(
     );
   }
 
-  // Major structural dividers (header bottom & sidebar right)
   parts.push(
     `<line x1="${chartX}" y1="${bodyY}" x2="${chartX + chartBoxW}" y2="${bodyY}" stroke="${theme.divider}" stroke-width="1"/>`,
   );
   parts.push(
     `<line x1="${timelineX}" y1="${chartY}" x2="${timelineX}" y2="${chartY + chartBoxH}" stroke="${theme.divider}" stroke-width="1"/>`,
   );
-  parts.push(`</g>`); // end chart clip
+  parts.push(`</g>`);
 
-  // Crisp inner chart frame stroke
   parts.push(
     `<rect x="${chartX + 0.5}" y="${chartY + 0.5}" width="${chartBoxW - 1}" height="${chartBoxH - 1}" rx="10" ry="10" fill="none" stroke="${theme.cardBorder}" stroke-width="1"/>`,
   );
 
-  // Optional Editorial Legend footer
+  // Editorial Legend footer (displays field values when colorByField is active!)
   if (showLegend) {
     const legendY = chartY + chartBoxH + 24;
     let cursorX = chartX + 4;
-    for (const colorVal of usedColors) {
-      const swatch = getSwatch(settings.palette, colorVal, settings.theme);
-      const label = swatch.label;
+    if (legend.title) {
+      const titleLabel = `${legend.title}:`;
       parts.push(
-        `<rect x="${cursorX}" y="${legendY - 9}" width="10" height="10" rx="3" fill="${swatch.bar}"/>`,
+        `<text x="${cursorX}" y="${legendY}" fill="${theme.textMuted}" font-size="11" font-weight="650">${escapeXml(titleLabel)}</text>`,
       );
-      parts.push(
-        `<text x="${cursorX + 15}" y="${legendY}" fill="${theme.textSecondary}" font-size="11.5" font-weight="500">${escapeXml(label)}</text>`,
-      );
-      cursorX += 15 + estimateTextWidth(label, 11.5) + 18;
+      cursorX += estimateTextWidth(titleLabel, 11) + 12;
     }
-    // Subtle milestone legend entry
+
+    for (const entry of legend.entries) {
+      parts.push(
+        `<rect x="${cursorX}" y="${legendY - 9}" width="10" height="10" rx="3" fill="${entry.color}"/>`,
+      );
+      parts.push(
+        `<text x="${cursorX + 15}" y="${legendY}" fill="${theme.textSecondary}" font-size="11.5" font-weight="500">${escapeXml(entry.label)}</text>`,
+      );
+      cursorX += 15 + estimateTextWidth(entry.label, 11.5) + 18;
+    }
+
     parts.push(
       `<rect x="${cursorX + 2}" y="${legendY - 8}" width="7" height="7" rx="1.2" fill="${theme.textMuted}" transform="rotate(45 ${cursorX + 5.5} ${legendY - 4.5})"/>`,
     );

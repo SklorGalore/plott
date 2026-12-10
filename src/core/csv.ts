@@ -247,6 +247,7 @@ export interface CsvImportSummary {
   taskCount: number;
   milestoneCount: number;
   dependencyCount: number;
+  customColumns: string[];
   warnings: string[];
 }
 
@@ -273,10 +274,16 @@ export function importProjectFromCsv(
 
   const headerRow = matrix[0];
   const colIndex = new Map<CanonicalColumn, number>();
+  const customColEntries: { name: string; index: number }[] = [];
+
   headerRow.forEach((rawCol, idx) => {
-    const canonical = normalizeHeader(rawCol);
+    const trimmedCol = rawCol.trim();
+    if (!trimmedCol) return;
+    const canonical = normalizeHeader(trimmedCol);
     if (canonical && !colIndex.has(canonical)) {
       colIndex.set(canonical, idx);
+    } else if (!canonical) {
+      customColEntries.push({ name: trimmedCol, index: idx });
     }
   });
 
@@ -290,6 +297,16 @@ export function importProjectFromCsv(
   const getCell = (row: string[], col: CanonicalColumn): string => {
     const idx = colIndex.get(col);
     return idx !== undefined ? (row[idx] ?? '').trim() : '';
+  };
+
+  const getCustomMeta = (row: string[]): Record<string, string> | undefined => {
+    if (customColEntries.length === 0) return undefined;
+    const meta: Record<string, string> = {};
+    for (const entry of customColEntries) {
+      const val = (row[entry.index] ?? '').trim();
+      if (val) meta[entry.name] = val;
+    }
+    return Object.keys(meta).length > 0 ? meta : undefined;
   };
 
   const warnings: string[] = [];
@@ -357,6 +374,7 @@ export function importProjectFromCsv(
     const assignee = getCell(row, 'assignee') || undefined;
     const notes = getCell(row, 'notes') || undefined;
     const depRefs = parseDependencyRefs(getCell(row, 'dependsOn'));
+    const meta = getCustomMeta(row);
 
     const color = normalizeCsvColor(rawColor);
     if (rawColor && !color) {
@@ -366,6 +384,7 @@ export function importProjectFromCsv(
     // Explicit Group/Phase row
     if (rawType === 'group' || rawType === 'phase' || rawType === 'section') {
       const grp = ensureGroup(name, color);
+      if (meta) grp.meta = { ...(grp.meta ?? {}), ...meta };
       if (rawId) idLookup.set(rawId.toLowerCase(), grp.id);
       idLookup.set(name.toLowerCase(), grp.id);
       continue;
@@ -393,6 +412,7 @@ export function importProjectFromCsv(
         color: color ?? 'rose',
         assignee,
         notes,
+        meta,
       };
       milestoneCount += 1;
     } else {
@@ -425,6 +445,7 @@ export function importProjectFromCsv(
         color,
         assignee,
         notes,
+        meta,
       };
       taskCount += 1;
       tasksByKey.set(id.toLowerCase(), createdItem);
@@ -499,10 +520,14 @@ export function importProjectFromCsv(
     }
   }
 
+  const customColumns = customColEntries.map((c) => c.name);
   const project: GanttProject = {
     title: options.title?.trim() || 'Imported CSV Roadmap',
     subtitle: 'Imported from CSV spreadsheet',
-    settings: { ...DEFAULT_SETTINGS },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      visibleColumns: customColumns.slice(0, 3),
+    },
     items: rootItems,
   };
 
@@ -515,6 +540,7 @@ export function importProjectFromCsv(
       taskCount,
       milestoneCount,
       dependencyCount,
+      customColumns,
       warnings,
     },
   };
@@ -523,13 +549,13 @@ export function importProjectFromCsv(
 export function generateSampleCsv(): string {
   const t0 = todayIso();
   const rows = [
-    'id,group,type,name,start,end,progress,assignee,color,depends_on',
-    `t-1,Discovery,task,"User research & scoping",${addDays(t0, -8)},${addDays(t0, -2)},100,Maya,indigo,`,
-    `t-2,Discovery,task,"Architecture & UX spec",${addDays(t0, -1)},${addDays(t0, 4)},65,Liam,indigo,t-1`,
-    `m-1,Discovery,milestone,"Spec Sign-off",${addDays(t0, 5)},${addDays(t0, 5)},,Maya,#E11D48,t-2`,
-    `t-3,Execution,task,"Core API implementation",${addDays(t0, 6)},${addDays(t0, 16)},20,Alex,#0D9488,m-1`,
-    `t-4,Execution,task,"Frontend polish & QA",${addDays(t0, 12)},${addDays(t0, 21)},0,Priya,#2563EB,t-3`,
-    `m-2,Execution,milestone,"Production Launch",${addDays(t0, 23)},${addDays(t0, 23)},,Elena,#9333EA,t-4`,
+    'id,group,type,name,start,end,Status,Voltage,MW,Recall,depends_on',
+    `out-1,North 345kV Corridor,task,"Line 3401 Breaker & Relay Maintenance",${addDays(t0, -4)},${addDays(t0, 2)},Approved,345 kV,0,4h,`,
+    `out-2,North 345kV Corridor,task,"Substation Alpha Bus 2 Inspection",${addDays(t0, 3)},${addDays(t0, 7)},Pending ISO,345 kV,0,8h,out-1`,
+    `ms-1,North 345kV Corridor,milestone,"Corridor Return to Service",${addDays(t0, 8)},${addDays(t0, 8)},Approved,345 kV,0,No recall,out-2`,
+    `gen-1,Generation Fleet,task,"Unit 2 Steam Turbine Planned Overhaul",${addDays(t0, 1)},${addDays(t0, 14)},Approved,230 kV,420 MW,No recall,`,
+    `gen-2,Generation Fleet,task,"Peaker CT-4 Hot Gas Path Inspection",${addDays(t0, 9)},${addDays(t0, 16)},Pending ISO,138 kV,185 MW,24h,`,
+    `gen-3,Generation Fleet,task,"Unit 1 Boiler Tube Forced Outage",${addDays(t0, -1)},${addDays(t0, 4)},Forced,500 kV,610 MW,No recall,`,
   ];
   return rows.join('\n');
 }

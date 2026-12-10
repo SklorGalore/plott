@@ -9,7 +9,7 @@ describe('App UI integration', () => {
     }
   });
 
-  it('renders the default roadmap, switches zoom, adds a task, edits custom color/deps, and opens CSV/YAML/Export views', () => {
+  it('supports Phase 1-3 workflows: zoom, custom hex, dependencies, CSV metadata columns, filtering, and color-by-field', () => {
     render(<App />);
 
     // Default project title renders
@@ -23,31 +23,53 @@ describe('App UI integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Milestone' }));
     expect(screen.getAllByText('New Milestone').length).toBeGreaterThan(0);
 
-    // Edit custom hex color in Inspector
+    // Edit custom hex color & add a custom metadata field in Inspector
     const hexInput = screen.getByLabelText('Custom hex color') as HTMLInputElement;
     fireEvent.change(hexInput, { target: { value: '#14B8A6' } });
     expect(hexInput.value).toBe('#14B8A6');
+
+    fireEvent.change(screen.getByLabelText('New metadata field name'), {
+      target: { value: 'Region' },
+    });
+    fireEvent.change(screen.getByLabelText('New metadata field value'), {
+      target: { value: 'ERCOT' },
+    });
+    fireEvent.click(screen.getByTitle('Add metadata field'));
+    expect(screen.getByText('ERCOT')).toBeTruthy();
 
     // Add a dependency predecessor in Inspector
     const depSelect = screen.getByLabelText('Add dependency') as HTMLSelectElement;
     fireEvent.change(depSelect, { target: { value: 'task-research' } });
     expect(screen.getByTitle('Remove dependency')).toBeTruthy();
 
-    // Open Import CSV modal, load sample CSV, and replace chart
+    // Open Import CSV modal, load outage sample CSV (with Status/Voltage/MW/Recall), and replace chart
     fireEvent.click(screen.getByRole('button', { name: /Import CSV/i }));
     expect(screen.getByText('Import from CSV')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Load Sample CSV/i }));
-    expect(screen.getByText(/Ready to import:/i)).toBeTruthy();
+    expect(screen.getByText(/4 metadata cols/i)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Replace Chart/i }));
     expect((screen.getByLabelText('Project title') as HTMLInputElement).value).toBe(
       'Q3 Platform Delivery',
     );
 
-    // Open YAML / JSON drawer
+    // Verify metadata columns and color-by-field work on imported CSV
+    const colorBySelect = screen.getByLabelText(
+      'Color bars by metadata field',
+    ) as HTMLSelectElement;
+    expect(colorBySelect.value).toBe('Status');
+    fireEvent.change(colorBySelect, { target: { value: 'Voltage' } });
+    expect(colorBySelect.value).toBe('Voltage');
+
+    // Filter by search query matching a metadata value
+    const searchInput = screen.getByLabelText('Search tasks and metadata');
+    fireEvent.change(searchInput, { target: { value: '610 MW' } });
+    expect(screen.getByText(/Showing 1 of 6/i)).toBeTruthy();
+
+    // Clear filter and verify Export & YAML views
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     fireEvent.click(screen.getByRole('button', { name: /YAML \/ JSON/i }));
     expect(screen.getByText('Live synced')).toBeTruthy();
 
-    // Open Export modal
     fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
     expect(screen.getByText('Export Chart')).toBeTruthy();
     expect(screen.getByAltText(/Preview of Q3 Platform Delivery/i)).toBeTruthy();

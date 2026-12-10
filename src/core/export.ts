@@ -1,3 +1,4 @@
+import type { LayoutOptions } from './layout';
 import { renderStandaloneSvg } from './renderSvg';
 import type { ExportOptions, GanttProject } from './types';
 
@@ -32,8 +33,9 @@ export function downloadTextFile(
 export function downloadSvg(
   project: GanttProject,
   options: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
 ): void {
-  const svgString = renderStandaloneSvg(project, options);
+  const svgString = renderStandaloneSvg(project, options, layoutOptions);
   const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   triggerDownload(blob, `${slugifyFilename(project.title)}.svg`);
 }
@@ -41,17 +43,19 @@ export function downloadSvg(
 export async function copySvgToClipboard(
   project: GanttProject,
   options: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
 ): Promise<void> {
-  const svgString = renderStandaloneSvg(project, options);
+  const svgString = renderStandaloneSvg(project, options, layoutOptions);
   await navigator.clipboard.writeText(svgString);
 }
 
 export async function renderPngBlob(
   project: GanttProject,
   options: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
 ): Promise<Blob> {
   const scale = options.scale ?? 2;
-  const svgString = renderStandaloneSvg(project, options);
+  const svgString = renderStandaloneSvg(project, options, layoutOptions);
 
   const widthMatch = /width="(\d+)"/.exec(svgString);
   const heightMatch = /height="(\d+)"/.exec(svgString);
@@ -94,8 +98,9 @@ export async function renderPngBlob(
 export async function downloadPng(
   project: GanttProject,
   options: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
 ): Promise<void> {
   const scale = options.scale ?? 2;
-  const blob = await renderPngBlob(project, options);
+  const blob = await renderPngBlob(project, options, layoutOptions);
   triggerDownload(blob, `${slugifyFilename(project.title)}@${scale}x.png`);
 }

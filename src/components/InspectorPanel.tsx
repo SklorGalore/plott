@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, GitBranch, Plus, Trash2, X } from 'lucide-react';
+import { Copy, GitBranch, Plus, Tag, Trash2, X } from 'lucide-react';
 import { addDays, inclusiveDurationDays, isValidIsoDate, maxIso } from '@/core/dates';
+import { ASSIGNEE_FIELD, collectMetadataFields } from '@/core/metadata';
 import { getSwatch, PALETTES, THEME_TOKENS } from '@/core/themes';
 import {
   collectItemMap,
@@ -22,14 +23,26 @@ export function InspectorPanel() {
     selectedItem,
     selectItem,
     updateItem,
+    setItemMeta,
     addItem,
     addDependency,
     removeDependency,
+    addVisibleColumn,
     duplicateItem,
     deleteItem,
   } = useGanttStore();
 
   const [hexDraft, setHexDraft] = useState('#6366F1');
+  const [newFieldKey, setNewFieldKey] = useState('');
+  const [newFieldVal, setNewFieldVal] = useState('');
+
+  const projectFields = useMemo(
+    () =>
+      collectMetadataFields(project.items, project.settings.visibleColumns).filter(
+        (f) => !f.isBuiltIn || f.name !== ASSIGNEE_FIELD,
+      ),
+    [project.items, project.settings.visibleColumns],
+  );
 
   const resolvedSwatch = useMemo(() => {
     if (!selectedItem) return null;
@@ -431,6 +444,102 @@ export function InspectorPanel() {
             </p>
           </div>
         )}
+
+        {/* Custom Metadata Fields (arbitrary key-value pairs) */}
+        <div className="pt-2 border-t border-current/10 space-y-2.5">
+          <div className="flex items-center gap-1.5">
+            <Tag className="w-3.5 h-3.5 opacity-60" />
+            <label className="text-[10.5px] font-semibold uppercase tracking-wider opacity-60">
+              Metadata Fields
+            </label>
+          </div>
+
+          {projectFields.length > 0 && (
+            <div className="space-y-2">
+              {projectFields.map((field) => {
+                const listId = `pg-meta-suggest-${field.name.replace(/[^a-zA-Z0-9]/g, '_')}`;
+                const val = selectedItem.meta?.[field.name] ?? '';
+                return (
+                  <div key={field.name} className="flex items-center gap-1.5">
+                    <span
+                      className="w-22 shrink-0 text-[11px] font-medium opacity-75 truncate"
+                      title={field.name}
+                    >
+                      {field.name}
+                    </span>
+                    <input
+                      type="text"
+                      list={listId}
+                      aria-label={`Metadata ${field.name}`}
+                      value={val}
+                      placeholder="—"
+                      onChange={(e) => setItemMeta(selectedItem.id, field.name, e.target.value)}
+                      className={`${inputCls} flex-1 min-w-0`}
+                    />
+                    <datalist id={listId}>
+                      {field.values.map((opt) => (
+                        <option key={opt} value={opt} />
+                      ))}
+                    </datalist>
+                    {val && (
+                      <button
+                        type="button"
+                        onClick={() => setItemMeta(selectedItem.id, field.name, null)}
+                        title={`Clear ${field.name}`}
+                        className="p-1 opacity-50 hover:opacity-100 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Add brand-new custom metadata key + value */}
+          <div className="flex items-center gap-1.5 pt-1">
+            <input
+              type="text"
+              aria-label="New metadata field name"
+              value={newFieldKey}
+              onChange={(e) => setNewFieldKey(e.target.value)}
+              placeholder="Field (e.g. Voltage)"
+              className={`${inputCls} w-28 shrink-0`}
+            />
+            <input
+              type="text"
+              aria-label="New metadata field value"
+              value={newFieldVal}
+              onChange={(e) => setNewFieldVal(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && newFieldKey.trim()) {
+                  setItemMeta(selectedItem.id, newFieldKey.trim(), newFieldVal.trim());
+                  addVisibleColumn(newFieldKey.trim());
+                  setNewFieldKey('');
+                  setNewFieldVal('');
+                }
+              }}
+              placeholder="Value"
+              className={`${inputCls} flex-1 min-w-0`}
+            />
+            <button
+              type="button"
+              disabled={!newFieldKey.trim()}
+              onClick={() => {
+                if (!newFieldKey.trim()) return;
+                setItemMeta(selectedItem.id, newFieldKey.trim(), newFieldVal.trim());
+                addVisibleColumn(newFieldKey.trim());
+                setNewFieldKey('');
+                setNewFieldVal('');
+              }}
+              title="Add metadata field"
+              className="p-1.5 rounded-lg bg-indigo-600 text-white disabled:opacity-35 cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
 
         {/* Assignee & Notes */}
         {selectedItem.type !== 'group' && (

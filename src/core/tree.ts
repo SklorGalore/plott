@@ -107,6 +107,7 @@ function computeRollup(items: GanttItem[]): RollupStats {
 export function flattenVisibleRows(
   items: GanttItem[],
   defaultColor: ItemColor = 'indigo',
+  colorResolver?: (item: GanttItem, inherited: ItemColor) => ItemColor,
 ): FlatRow[] {
   const rows: FlatRow[] = [];
 
@@ -118,7 +119,9 @@ export function flattenVisibleRows(
   ) {
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
-      const resolvedColor: ItemColor = item.color ?? inheritedColor;
+      const resolvedColor: ItemColor = colorResolver
+        ? colorResolver(item, inheritedColor)
+        : (item.color ?? inheritedColor);
       const children = getChildren(item);
       const hasChildren = children.length > 0;
       const isCollapsed = Boolean(item.type !== 'milestone' && item.collapsed);

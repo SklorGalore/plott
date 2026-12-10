@@ -43,6 +43,23 @@ const itemColorSchema = z
     return z.NEVER;
   });
 
+const metaValueSchema = z
+  .union([z.string(), z.number(), z.boolean()])
+  .transform((v) => String(v).trim());
+
+const itemMetaSchema = z
+  .record(z.string(), metaValueSchema)
+  .optional()
+  .transform((rec) => {
+    if (!rec) return undefined;
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(rec)) {
+      const key = k.trim();
+      if (key && v !== '') cleaned[key] = v;
+    }
+    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+  });
+
 const dependsOnSchema = z.array(z.string().trim().min(1)).optional();
 
 const settingsSchema = z
@@ -57,11 +74,17 @@ const settingsSchema = z
     showAssignees: z.boolean().optional(),
     showDependencies: z.boolean().optional(),
     showLegend: z.boolean().optional(),
+    visibleColumns: z.array(z.string().trim().min(1)).optional(),
+    colorByField: z.string().trim().min(1).nullable().optional(),
+    colorFieldMap: z.record(z.string(), z.record(z.string(), itemColorSchema)).optional(),
   })
   .optional()
   .transform((val) => ({
     ...DEFAULT_SETTINGS,
     ...(val ?? {}),
+    visibleColumns: val?.visibleColumns ?? DEFAULT_SETTINGS.visibleColumns,
+    colorByField: val?.colorByField ?? DEFAULT_SETTINGS.colorByField,
+    colorFieldMap: val?.colorFieldMap ?? DEFAULT_SETTINGS.colorFieldMap,
   }));
 
 const rawMilestoneSchema = z.object({
@@ -72,6 +95,7 @@ const rawMilestoneSchema = z.object({
   color: itemColorSchema.optional(),
   assignee: z.string().optional(),
   notes: z.string().optional(),
+  meta: itemMetaSchema,
   dependsOn: dependsOnSchema,
 });
 
@@ -83,6 +107,7 @@ const rawItemSchema: z.ZodType<GanttItem> = z.lazy(() =>
         type: z.literal('group'),
         name: z.string().min(1, 'Group name is required'),
         color: itemColorSchema.optional(),
+        meta: itemMetaSchema,
         collapsed: z.boolean().optional(),
         children: z.array(rawItemSchema).default([]),
       }),
@@ -96,6 +121,7 @@ const rawItemSchema: z.ZodType<GanttItem> = z.lazy(() =>
         color: itemColorSchema.optional(),
         assignee: z.string().optional(),
         notes: z.string().optional(),
+        meta: itemMetaSchema,
         dependsOn: dependsOnSchema,
         collapsed: z.boolean().optional(),
         children: z.array(rawItemSchema).optional(),

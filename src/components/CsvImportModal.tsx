@@ -60,15 +60,21 @@ export function CsvImportModal() {
     if (!parsed || !parsed.ok) return;
     const next = {
       ...parsed.project,
-      settings: { ...project.settings },
+      settings: {
+        ...project.settings,
+        visibleColumns: parsed.project.settings.visibleColumns,
+        colorByField:
+          parsed.summary.customColumns.find((c) => c.toLowerCase() === 'status') ??
+          project.settings.colorByField,
+      },
     };
-    setProject(next, true);
+    setProject(next, true, true);
     setDrawer('none');
   };
 
   const handleAppend = () => {
     if (!parsed || !parsed.ok) return;
-    appendItems(parsed.items);
+    appendItems(parsed.items, parsed.summary.customColumns);
     setDrawer('none');
   };
 
@@ -96,7 +102,7 @@ export function CsvImportModal() {
             <div>
               <h2 className="text-sm font-semibold">Import from CSV</h2>
               <p className="text-[11px] opacity-60">
-                Auto-maps columns: name, group/phase, type, start, end, progress, assignee, color (token or #hex), depends_on
+                Auto-maps core columns (name, group, start, end, depends_on, color) and preserves any extra columns (e.g. Voltage, MW, Status, Recall) as metadata
               </p>
             </div>
           </div>
@@ -249,6 +255,16 @@ export function CsvImportModal() {
                 <span className="tabular-nums">
                   {parsed.summary.dependencyCount} dependencies
                 </span>
+                {parsed.summary.customColumns.length > 0 && (
+                  <>
+                    <span>·</span>
+                    <span>
+                      {parsed.summary.customColumns.length} metadata cols (
+                      {parsed.summary.customColumns.slice(0, 4).join(', ')}
+                      {parsed.summary.customColumns.length > 4 ? '…' : ''})
+                    </span>
+                  </>
+                )}
               </div>
 
               {parsed.summary.warnings.length > 0 && (
@@ -288,7 +304,11 @@ export function CsvImportModal() {
                         <th className="py-2 px-3 font-semibold">Item</th>
                         <th className="py-2 px-3 font-semibold">Type</th>
                         <th className="py-2 px-3 font-semibold">Dates</th>
-                        <th className="py-2 px-3 font-semibold">Owner</th>
+                        {parsed.summary.customColumns.slice(0, 4).map((col) => (
+                          <th key={col} className="py-2 px-3 font-semibold">
+                            {col}
+                          </th>
+                        ))}
                         <th className="py-2 px-3 font-semibold">Depends On</th>
                       </tr>
                     </thead>
@@ -311,9 +331,11 @@ export function CsvImportModal() {
                                 ? `${row.computedStart} → ${row.computedEnd}`
                                 : '—'}
                           </td>
-                          <td className="py-1.5 px-3 opacity-75">
-                            {row.item.type !== 'group' ? (row.item.assignee ?? '—') : '—'}
-                          </td>
+                          {parsed.summary.customColumns.slice(0, 4).map((col) => (
+                            <td key={col} className="py-1.5 px-3 opacity-80">
+                              {row.item.meta?.[col] ?? '—'}
+                            </td>
+                          ))}
                           <td className="py-1.5 px-3 font-mono-code text-[11px] opacity-75">
                             {row.item.type !== 'group' && row.item.dependsOn?.length
                               ? row.item.dependsOn.join(', ')

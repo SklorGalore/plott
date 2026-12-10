@@ -5,8 +5,9 @@ import {
   todayIso,
   type AxisTick,
 } from './dates';
+import { createColorResolver, filterProjectItems } from './metadata';
 import { flattenVisibleRows, getProjectDateBounds } from './tree';
-import type { FlatRow, GanttProject, ZoomLevel } from './types';
+import type { FilterState, FlatRow, GanttProject, ZoomLevel } from './types';
 
 export const DAY_WIDTH_BY_ZOOM: Record<ZoomLevel, number> = {
   day: 36,
@@ -62,6 +63,8 @@ export interface ChartLayout {
   rows: FlatRow[];
   rowGeometries: RowGeometry[];
   dependencyEdges: DependencyEdge[];
+  totalLeafCount: number;
+  matchedLeafCount: number;
   startDay: number;
   endDay: number;
   totalDays: number;
@@ -84,6 +87,8 @@ export interface LayoutOptions {
   dayWidthOverride?: number;
   /** Override "today" for deterministic tests */
   todayOverride?: string;
+  /** Optional active filter state */
+  filter?: FilterState;
 }
 
 /**
@@ -270,8 +275,13 @@ export function computeChartLayout(
   options: LayoutOptions = {},
 ): ChartLayout {
   const { settings, items } = project;
-  const rows = flattenVisibleRows(items);
-  const { startDay, endDay } = getProjectDateBounds(items, settings.zoom);
+  const filtered = filterProjectItems(items, options.filter);
+  const colorResolver = createColorResolver(project);
+  const rows = flattenVisibleRows(filtered.items, 'indigo', colorResolver);
+  const { startDay, endDay } = getProjectDateBounds(
+    filtered.items.length > 0 ? filtered.items : items,
+    settings.zoom,
+  );
   const totalDays = Math.max(1, endDay - startDay);
   const dayWidth = options.dayWidthOverride ?? DAY_WIDTH_BY_ZOOM[settings.zoom];
 
@@ -512,6 +522,8 @@ export function computeChartLayout(
     rows,
     rowGeometries,
     dependencyEdges,
+    totalLeafCount: filtered.totalLeafCount,
+    matchedLeafCount: filtered.matchedLeafCount,
     startDay,
     endDay,
     totalDays,

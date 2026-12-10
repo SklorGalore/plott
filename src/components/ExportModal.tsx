@@ -1,21 +1,28 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Download, FileCode2, Image as ImageIcon, X } from 'lucide-react';
 import { copySvgToClipboard, downloadPng, downloadSvg } from '@/core/export';
+import { hasActiveFilter } from '@/core/metadata';
 import { renderStandaloneSvg } from '@/core/renderSvg';
 import { DEFAULT_EXPORT_OPTIONS, type ExportOptions } from '@/core/types';
 import { useGanttStore } from '@/store/useGanttStore';
 
 export function ExportModal() {
-  const { project, drawer, setDrawer } = useGanttStore();
+  const { project, filter, drawer, setDrawer } = useGanttStore();
   const isDark = project.settings.theme === 'dark';
 
   const [options, setOptions] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const filterActive = hasActiveFilter(filter);
+  const layoutOpts = useMemo(
+    () => (filterActive && options.useActiveFilter ? { filter } : {}),
+    [filterActive, options.useActiveFilter, filter],
+  );
+
   const svgMarkup = useMemo(
-    () => (drawer === 'export' ? renderStandaloneSvg(project, options) : ''),
-    [drawer, project, options],
+    () => (drawer === 'export' ? renderStandaloneSvg(project, options, layoutOpts) : ''),
+    [drawer, project, options, layoutOpts],
   );
 
   const previewUrl = useMemo(() => {
@@ -29,9 +36,9 @@ export function ExportModal() {
     setBusy(true);
     try {
       if (options.format === 'svg') {
-        downloadSvg(project, options);
+        downloadSvg(project, options, layoutOpts);
       } else {
-        await downloadPng(project, options);
+        await downloadPng(project, options, layoutOpts);
       }
     } finally {
       setBusy(false);
@@ -39,7 +46,7 @@ export function ExportModal() {
   };
 
   const handleCopySvg = async () => {
-    await copySvgToClipboard(project, options);
+    await copySvgToClipboard(project, options, layoutOpts);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
@@ -239,6 +246,19 @@ export function ExportModal() {
                   className="accent-indigo-600 w-3.5 h-3.5 cursor-pointer"
                 />
               </label>
+              {filterActive && (
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <span>Export filtered view only</span>
+                  <input
+                    type="checkbox"
+                    checked={options.useActiveFilter}
+                    onChange={(e) =>
+                      setOptions((o) => ({ ...o, useActiveFilter: e.target.checked }))
+                    }
+                    className="accent-indigo-600 w-3.5 h-3.5 cursor-pointer"
+                  />
+                </label>
+              )}
             </div>
 
             {/* Action Buttons */}

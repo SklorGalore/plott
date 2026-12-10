@@ -1,0 +1,521 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Columns3,
+  Filter,
+  Palette,
+  Plus,
+  Search,
+  X,
+} from 'lucide-react';
+import {
+  buildFieldColorMapping,
+  collectMetadataFields,
+  hasActiveFilter,
+} from '@/core/metadata';
+import { getSwatch, PALETTES, THEME_TOKENS } from '@/core/themes';
+import { COLOR_TOKENS, normalizeHexColor, type ColorToken } from '@/core/types';
+import { useGanttStore } from '@/store/useGanttStore';
+
+interface FilterColorBarProps {
+  totalLeafCount: number;
+  matchedLeafCount: number;
+}
+
+export function FilterColorBar({
+  totalLeafCount,
+  matchedLeafCount,
+}: FilterColorBarProps) {
+  const {
+    project,
+    filter,
+    setFilterQuery,
+    toggleFilterValue,
+    clearFilterField,
+    clearFilters,
+    toggleVisibleColumn,
+    addVisibleColumn,
+    setColorByField,
+    setFieldValueColor,
+  } = useGanttStore();
+
+  const { settings } = project;
+  const isDark = settings.theme === 'dark';
+  const theme = THEME_TOKENS[settings.theme];
+
+  const [openMenu, setOpenMenu] = useState<'none' | 'columns' | 'filter' | 'color-val'>('none');
+  const [editingColorValue, setEditingColorValue] = useState<string | null>(null);
+  const [newColDraft, setNewColDraft] = useState('');
+  const [selectedFilterField, setSelectedFilterField] = useState<string>('');
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const fields = useMemo(
+    () => collectMetadataFields(project.items, settings.visibleColumns),
+    [project.items, settings.visibleColumns],
+  );
+
+  // Pick a sensible active field tab inside the Filter popover
+  useEffect(() => {
+    if (fields.length > 0 && !fields.some((f) => f.name === selectedFilterField)) {
+      setSelectedFilterField(fields[0].name);
+    }
+  }, [fields, selectedFilterField]);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpenMenu('none');
+        setEditingColorValue(null);
+      }
+    }
+    if (openMenu !== 'none') {
+      document.addEventListener('mousedown', handleOutside);
+      return () => document.removeEventListener('mousedown', handleOutside);
+    }
+  }, [openMenu]);
+
+  const activeFilter = hasActiveFilter(filter);
+  const activeFilterEntries = Object.entries(filter.fields).filter(
+    ([, vals]) => vals.length > 0,
+  );
+
+  const colorByInfo = useMemo(
+    () => (settings.colorByField ? fields.find((f) => f.name === settings.colorByField) : null),
+    [fields, settings.colorByField],
+  );
+
+  const colorByMapping = useMemo(() => {
+    if (!settings.colorByField || !colorByInfo) return {};
+    return buildFieldColorMapping(
+      settings.colorByField,
+      colorByInfo.values,
+      settings.colorFieldMap,
+    );
+  }, [settings.colorByField, colorByInfo, settings.colorFieldMap]);
+
+  const popoverCls = isDark
+    ? 'bg-[#131720] border-[#252D3C] text-zinc-100 shadow-2xl shadow-black/60'
+    : 'bg-white border-zinc-200 text-zinc-900 shadow-xl shadow-zinc-900/10';
+
+  const btnCls = isDark
+    ? 'border-[#252D3C] bg-[#0F1218] text-zinc-300 hover:text-white hover:bg-white/[0.06]'
+    : 'border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 hover:bg-zinc-50';
+
+  const activeBtnCls = isDark
+    ? 'border-indigo-400/50 bg-indigo-500/15 text-indigo-200'
+    : 'border-indigo-300 bg-indigo-50 text-indigo-700';
+
+  const handleAddColumn = () => {
+    const clean = newColDraft.trim();
+    if (!clean) return;
+    addVisibleColumn(clean);
+    setNewColDraft('');
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className="min-h-10 shrink-0 border-b px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 select-none z-25"
+      style={{
+        backgroundColor: theme.headerBg,
+        borderColor: theme.divider,
+        color: theme.textPrimary,
+      }}
+    >
+      {/* Left: Search, Columns, Filter, and Active Filter Chips */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {/* Search box */}
+        <div className="relative flex items-center">
+          <Search className="w-3.5 h-3.5 absolute left-2.5 opacity-45 pointer-events-none" />
+          <input
+            type="text"
+            aria-label="Search tasks and metadata"
+            value={filter.query}
+            onChange={(e) => setFilterQuery(e.target.value)}
+            placeholder="Search tasks, metadata…"
+            className={`w-48 sm:w-56 pl-8 pr-6 py-1 rounded-lg border text-xs focus:outline-none transition-colors ${
+              isDark
+                ? 'bg-[#090B0E] border-[#252D3C] text-zinc-100 placeholder:text-zinc-500 focus:border-indigo-400'
+                : 'bg-white border-zinc-200 text-zinc-900 placeholder:text-zinc-400 focus:border-indigo-500'
+            }`}
+          />
+          {filter.query && (
+            <button
+              type="button"
+              onClick={() => setFilterQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2 opacity-55 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        {/* Columns Picker */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === 'columns' ? 'none' : 'columns')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              openMenu === 'columns' || settings.visibleColumns.length > 0
+                ? activeBtnCls
+                : btnCls
+            }`}
+          >
+            <Columns3 className="w-3.5 h-3.5" />
+            <span>Columns</span>
+            {settings.visibleColumns.length > 0 && (
+              <span className="text-[10px] font-bold tabular-nums opacity-85">
+                ({settings.visibleColumns.length})
+              </span>
+            )}
+          </button>
+
+          {openMenu === 'columns' && (
+            <div className={`absolute left-0 mt-1.5 w-64 rounded-xl border p-2.5 z-50 space-y-2.5 ${popoverCls}`}>
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider opacity-55 px-1">
+                Metadata Columns
+              </div>
+
+              {fields.length === 0 ? (
+                <p className="text-[11px] opacity-60 px-1">
+                  No metadata columns yet. Add one below or import a CSV with custom columns.
+                </p>
+              ) : (
+                <div className="max-h-48 overflow-y-auto space-y-0.5">
+                  {fields.map((f) => {
+                    const checked = settings.visibleColumns.includes(f.name);
+                    return (
+                      <button
+                        key={f.name}
+                        type="button"
+                        onClick={() => toggleVisibleColumn(f.name)}
+                        className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                          isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-zinc-100'
+                        }`}
+                      >
+                        <span className="truncate font-medium">{f.name}</span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] opacity-50 tabular-nums">
+                            {f.values.length}
+                          </span>
+                          <span
+                            className={`w-4 h-4 rounded flex items-center justify-center border ${
+                              checked
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : isDark
+                                  ? 'border-zinc-600'
+                                  : 'border-zinc-300'
+                            }`}
+                          >
+                            {checked && <Check className="w-3 h-3" />}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-current/10 flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newColDraft}
+                  onChange={(e) => setNewColDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddColumn();
+                  }}
+                  placeholder="New column (e.g. Voltage)…"
+                  className={`flex-1 min-w-0 px-2 py-1 rounded-md border text-xs focus:outline-none ${
+                    isDark
+                      ? 'bg-[#090B0E] border-[#252D3C] text-zinc-100'
+                      : 'bg-white border-zinc-200 text-zinc-900'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddColumn}
+                  disabled={!newColDraft.trim()}
+                  className="p-1.5 rounded-md bg-indigo-600 text-white disabled:opacity-40 cursor-pointer"
+                  title="Add column"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Filter Popover */}
+        <div className="relative">
+          <button
+            type="button"
+            disabled={fields.length === 0}
+            onClick={() => setOpenMenu(openMenu === 'filter' ? 'none' : 'filter')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+              fields.length === 0
+                ? 'opacity-40 cursor-not-allowed border-transparent'
+                : openMenu === 'filter' || activeFilterEntries.length > 0
+                  ? `${activeBtnCls} cursor-pointer`
+                  : `${btnCls} cursor-pointer`
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>Filter</span>
+          </button>
+
+          {openMenu === 'filter' && fields.length > 0 && (
+            <div className={`absolute left-0 mt-1.5 w-80 rounded-xl border p-2.5 z-50 flex gap-2 ${popoverCls}`}>
+              {/* Left list of fields */}
+              <div className="w-32 shrink-0 border-r border-current/10 pr-2 space-y-0.5 max-h-56 overflow-y-auto">
+                <div className="text-[10px] font-semibold uppercase tracking-wider opacity-50 px-1.5 pb-1">
+                  Field
+                </div>
+                {fields.map((f) => {
+                  const activeCount = (filter.fields[f.name] ?? []).length;
+                  const selected = selectedFilterField === f.name;
+                  return (
+                    <button
+                      key={f.name}
+                      type="button"
+                      onClick={() => setSelectedFilterField(f.name)}
+                      className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                        selected
+                          ? isDark
+                            ? 'bg-indigo-500/20 text-indigo-200 font-semibold'
+                            : 'bg-indigo-50 text-indigo-700 font-semibold'
+                          : isDark
+                            ? 'hover:bg-white/[0.06] text-zinc-300'
+                            : 'hover:bg-zinc-100 text-zinc-700'
+                      }`}
+                    >
+                      <span className="truncate">{f.name}</span>
+                      {activeCount > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-500 text-white">
+                          {activeCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Right list of distinct values for selected field */}
+              <div className="flex-1 min-w-0 max-h-56 overflow-y-auto space-y-0.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider opacity-50 px-1.5 pb-1">
+                  Values
+                </div>
+                {(() => {
+                  const info = fields.find((f) => f.name === selectedFilterField);
+                  if (!info || info.values.length === 0) {
+                    return (
+                      <p className="text-[11px] opacity-55 px-1.5 py-2">
+                        No values set for this field yet.
+                      </p>
+                    );
+                  }
+                  const chosen = filter.fields[info.name] ?? [];
+                  return info.values.map((val) => {
+                    const checked = chosen.includes(val);
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => toggleFilterValue(info.name, val)}
+                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                          isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-zinc-100'
+                        }`}
+                      >
+                        <span
+                          className={`w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 ${
+                            checked
+                              ? 'bg-indigo-600 border-indigo-600 text-white'
+                              : isDark
+                                ? 'border-zinc-600'
+                                : 'border-zinc-300'
+                          }`}
+                        >
+                          {checked && <Check className="w-2.5 h-2.5" />}
+                        </span>
+                        <span className="truncate">{val}</span>
+                      </button>
+                    );
+                  });
+                })()}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Active filter pills */}
+        {activeFilterEntries.map(([field, vals]) => (
+          <span
+            key={field}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${activeBtnCls}`}
+          >
+            <span className="opacity-70">{field}:</span>
+            <span className="font-semibold max-w-36 truncate">{vals.join(', ')}</span>
+            <button
+              type="button"
+              onClick={() => clearFilterField(field)}
+              aria-label={`Remove ${field} filter`}
+              className="opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+
+        {activeFilter && (
+          <div className="inline-flex items-center gap-1.5 ml-1 text-[11px]">
+            <span className="opacity-60 tabular-nums">
+              Showing {matchedLeafCount} of {totalLeafCount}
+            </span>
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-indigo-500 hover:underline font-medium cursor-pointer"
+            >
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Right: Color-by Field selector + clickable inline value swatches */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex items-center gap-1.5">
+          <Palette className="w-3.5 h-3.5 opacity-55" />
+          <label htmlFor="pg-color-by" className="text-[11px] font-medium opacity-65">
+            Color by
+          </label>
+          <select
+            id="pg-color-by"
+            aria-label="Color bars by metadata field"
+            value={settings.colorByField ?? ''}
+            onChange={(e) => setColorByField(e.target.value || null)}
+            className={`rounded-lg border px-2 py-1 text-xs font-medium cursor-pointer focus:outline-none ${
+              settings.colorByField
+                ? activeBtnCls
+                : isDark
+                  ? 'bg-[#0F1218] border-[#252D3C] text-zinc-200'
+                  : 'bg-white border-zinc-200 text-zinc-700'
+            }`}
+          >
+            <option value="">Default (Item / Phase)</option>
+            {fields.map((f) => (
+              <option key={f.name} value={f.name}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Inline Value -> Color Key chips (clickable to customize color!) */}
+        {settings.colorByField && colorByInfo && colorByInfo.values.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 relative">
+            {colorByInfo.values.slice(0, 7).map((val) => {
+              const assigned = colorByMapping[val] ?? 'slate';
+              const sw = getSwatch(settings.palette, assigned, settings.theme);
+              const isEditingThis = openMenu === 'color-val' && editingColorValue === val;
+              return (
+                <div key={val} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isEditingThis) {
+                        setOpenMenu('none');
+                        setEditingColorValue(null);
+                      } else {
+                        setEditingColorValue(val);
+                        setOpenMenu('color-val');
+                      }
+                    }}
+                    title={`Click to customize color for "${val}"`}
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer transition-all ${
+                      isEditingThis
+                        ? 'ring-2 ring-indigo-500/60 border-indigo-400'
+                        : isDark
+                          ? 'border-[#252D3C] bg-[#0F1218] hover:bg-white/[0.06] text-zinc-200'
+                          : 'border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: sw.bar }}
+                    />
+                    <span className="max-w-24 truncate">{val}</span>
+                  </button>
+
+                  {isEditingThis && (
+                    <div
+                      className={`absolute right-0 mt-1.5 w-52 rounded-xl border p-2.5 z-50 space-y-2 ${popoverCls}`}
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold truncate">{val}</span>
+                        {settings.colorFieldMap[settings.colorByField!]?.[val] && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFieldValueColor(settings.colorByField!, val, null)
+                            }
+                            className="text-[10px] text-indigo-500 hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {COLOR_TOKENS.map((tok: ColorToken) => {
+                          const tokenSw = getSwatch(settings.palette, tok, settings.theme);
+                          const active = assigned === tok;
+                          return (
+                            <button
+                              key={tok}
+                              type="button"
+                              title={PALETTES[settings.palette].colors[tok].label}
+                              onClick={() => {
+                                setFieldValueColor(settings.colorByField!, val, tok);
+                                setOpenMenu('none');
+                                setEditingColorValue(null);
+                              }}
+                              className={`h-6 rounded-md border cursor-pointer ${
+                                active
+                                  ? isDark
+                                    ? 'border-white scale-105'
+                                    : 'border-zinc-900 scale-105'
+                                  : 'border-transparent hover:scale-105'
+                              }`}
+                              style={{ backgroundColor: tokenSw.bar }}
+                            />
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center gap-1.5 pt-1 border-t border-current/10">
+                        <input
+                          type="color"
+                          aria-label={`Custom color for ${val}`}
+                          value={normalizeHexColor(sw.bar) ?? '#6366F1'}
+                          onChange={(e) => {
+                            const hex = normalizeHexColor(e.target.value);
+                            if (hex) {
+                              setFieldValueColor(settings.colorByField!, val, hex);
+                            }
+                          }}
+                          className="w-6 h-6 rounded cursor-pointer border-0 p-0 bg-transparent"
+                        />
+                        <span className="text-[10.5px] font-mono-code opacity-75">
+                          {sw.bar}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

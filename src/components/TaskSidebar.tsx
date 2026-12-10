@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { formatShortDate } from '@/core/dates';
 import type { ChartLayout } from '@/core/layout';
+import { getItemFieldValue, hasActiveFilter } from '@/core/metadata';
 import { getSwatch, THEME_TOKENS } from '@/core/themes';
 import {
   createDefaultGroup,
@@ -41,6 +42,7 @@ export function TaskSidebar({
 }: TaskSidebarProps) {
   const {
     project,
+    filter,
     selectedId,
     selectItem,
     toggleCollapse,
@@ -50,11 +52,14 @@ export function TaskSidebar({
     moveItem,
     indent,
     outdent,
+    clearFilters,
   } = useGanttStore();
 
   const { settings } = project;
   const theme = THEME_TOKENS[settings.theme];
   const isDark = settings.theme === 'dark';
+  const visibleColumns = settings.visibleColumns ?? [];
+  const isFiltered = hasActiveFilter(filter);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
@@ -108,22 +113,53 @@ export function TaskSidebar({
     >
       {/* Sticky Header aligned with Timeline Header */}
       <div
-        className="shrink-0 flex items-end justify-between px-3.5 pb-2.5 border-b"
+        className="shrink-0 flex items-end border-b"
         style={{
           height: layout.headerHeight,
           backgroundColor: theme.headerBg,
           borderColor: theme.divider,
         }}
       >
-        <span
-          className="text-[11px] font-semibold uppercase tracking-wider"
-          style={{ color: theme.textMuted }}
-        >
-          Workstream / Task
-        </span>
-        <span className="text-[10.5px] tabular-nums" style={{ color: theme.textMuted }}>
-          {layout.rows.length} {layout.rows.length === 1 ? 'row' : 'rows'}
-        </span>
+        <div className="flex-1 min-w-0 px-3.5 pb-2.5 flex items-center justify-between gap-2">
+          <span
+            className="text-[10.5px] font-semibold uppercase tracking-wider truncate"
+            style={{ color: theme.textMuted }}
+          >
+            Workstream / Task
+          </span>
+          {visibleColumns.length === 0 && (
+            <span className="text-[10.5px] tabular-nums shrink-0" style={{ color: theme.textMuted }}>
+              {layout.rows.length} {layout.rows.length === 1 ? 'row' : 'rows'}
+            </span>
+          )}
+        </div>
+
+        {/* Dynamic metadata column headers */}
+        {visibleColumns.map((col) => (
+          <div
+            key={col}
+            className="w-21 shrink-0 px-2 pb-2.5 border-l truncate text-[10px] font-semibold uppercase tracking-wider"
+            style={{
+              borderColor: theme.gridLine,
+              color: settings.colorByField === col ? theme.dependencyLineActive : theme.textMuted,
+            }}
+            title={col}
+          >
+            {col}
+          </div>
+        ))}
+
+        {visibleColumns.length > 0 && (
+          <div
+            className="w-14 shrink-0 pr-2.5 pb-2.5 border-l text-right text-[10px] font-semibold uppercase tracking-wider"
+            style={{
+              borderColor: theme.gridLine,
+              color: theme.textMuted,
+            }}
+          >
+            Start
+          </div>
+        )}
       </div>
 
       {/* Synchronized scrollable rows */}
@@ -138,8 +174,23 @@ export function TaskSidebar({
               className="px-4 py-10 text-center text-xs space-y-2"
               style={{ color: theme.textMuted }}
             >
-              <p>No phases or tasks yet.</p>
-              <p className="opacity-75">Use the buttons below to start building your timeline.</p>
+              {isFiltered ? (
+                <>
+                  <p>No items match the active filters.</p>
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="text-indigo-500 hover:underline font-medium cursor-pointer"
+                  >
+                    Clear filters
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>No phases or tasks yet.</p>
+                  <p className="opacity-75">Use the buttons below to start building your timeline.</p>
+                </>
+              )}
             </div>
           )}
 
@@ -156,8 +207,14 @@ export function TaskSidebar({
             else if (isGroup) rowBg = theme.rowAltBg;
 
             const canIndent =
+              !isFiltered &&
               row.indexInParent > 0 &&
-              layout.rows.some((r) => r.parentId === row.parentId && r.indexInParent === row.indexInParent - 1 && r.item.type !== 'milestone');
+              layout.rows.some(
+                (r) =>
+                  r.parentId === row.parentId &&
+                  r.indexInParent === row.indexInParent - 1 &&
+                  r.item.type !== 'milestone',
+              );
 
             return (
               <div
@@ -166,129 +223,195 @@ export function TaskSidebar({
                 onDoubleClick={() => startInlineEdit(row)}
                 onMouseEnter={() => onHoverId(row.id)}
                 onMouseLeave={() => onHoverId(null)}
-                className="group relative flex items-center pr-2 border-b transition-colors cursor-pointer"
+                className="group relative flex items-center border-b transition-colors cursor-pointer"
                 style={{
                   height: layout.rowHeight,
-                  paddingLeft: 10 + row.depth * 16,
                   backgroundColor: rowBg,
                   borderColor: theme.gridLine,
                 }}
               >
-                {/* Vertical hierarchy guide lines */}
-                {Array.from({ length: row.depth }).map((_, d) => (
-                  <span
-                    key={d}
-                    className="absolute top-0 bottom-0 w-px pointer-events-none"
-                    style={{
-                      left: 17 + d * 16,
-                      backgroundColor: theme.gridLine,
-                    }}
-                  />
-                ))}
-
-                {/* Expand / Collapse toggle */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (row.hasChildren || isGroup) toggleCollapse(row.id);
-                  }}
-                  className={`w-4 h-4 flex items-center justify-center mr-1 rounded transition-opacity ${
-                    row.hasChildren || isGroup
-                      ? 'opacity-65 hover:opacity-100 cursor-pointer'
-                      : 'opacity-0 pointer-events-none'
-                  }`}
-                  style={{ color: theme.textSecondary }}
-                  aria-label={row.isCollapsed ? 'Expand' : 'Collapse'}
+                {/* Name Cell */}
+                <div
+                  className="flex-1 min-w-0 h-full flex items-center pr-2 relative"
+                  style={{ paddingLeft: 10 + row.depth * 16 }}
                 >
-                  {row.isCollapsed ? (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
-
-                {/* Color / type marker */}
-                <span className="mr-2 shrink-0 flex items-center justify-center w-3">
-                  {isMilestone ? (
+                  {Array.from({ length: row.depth }).map((_, d) => (
                     <span
-                      className="w-2 h-2 rounded-[1.5px] rotate-45 block"
-                      style={{ backgroundColor: swatch.bar }}
-                    />
-                  ) : isGroup ? (
-                    <span
-                      className="w-2 h-2 rounded-full block"
-                      style={{ backgroundColor: swatch.bar }}
-                    />
-                  ) : (
-                    <span
-                      className="w-2 h-2 rounded-[2.5px] block"
+                      key={d}
+                      className="absolute top-0 bottom-0 w-px pointer-events-none"
                       style={{
-                        backgroundColor: swatch.bar,
-                        opacity: row.depth >= 2 ? 0.72 : 1,
+                        left: 17 + d * 16,
+                        backgroundColor: theme.gridLine,
                       }}
                     />
-                  )}
-                </span>
+                  ))}
 
-                {/* Name or inline rename input */}
-                <div className="min-w-0 flex-1">
-                  {editingId === row.id ? (
-                    <input
-                      autoFocus
-                      type="text"
-                      value={editingDraft}
-                      onChange={(e) => setEditingDraft(e.target.value)}
-                      onBlur={commitInlineEdit}
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') commitInlineEdit();
-                        if (e.key === 'Escape') setEditingId(null);
-                      }}
-                      className={`w-full text-xs px-1.5 py-0.5 rounded border focus:outline-none ${
-                        isDark
-                          ? 'bg-[#090B0E] border-indigo-400 text-white'
-                          : 'bg-white border-indigo-500 text-zinc-900'
-                      }`}
-                    />
-                  ) : (
+                  {/* Expand / Collapse toggle */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (row.hasChildren || isGroup) toggleCollapse(row.id);
+                    }}
+                    className={`w-4 h-4 flex items-center justify-center mr-1 rounded transition-opacity shrink-0 ${
+                      row.hasChildren || isGroup
+                        ? 'opacity-65 hover:opacity-100 cursor-pointer'
+                        : 'opacity-0 pointer-events-none'
+                    }`}
+                    style={{ color: theme.textSecondary }}
+                    aria-label={row.isCollapsed ? 'Expand' : 'Collapse'}
+                  >
+                    {row.isCollapsed ? (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {/* Color / type marker */}
+                  <span className="mr-2 shrink-0 flex items-center justify-center w-3">
+                    {isMilestone ? (
+                      <span
+                        className="w-2 h-2 rounded-[1.5px] rotate-45 block"
+                        style={{ backgroundColor: swatch.bar }}
+                      />
+                    ) : isGroup ? (
+                      <span
+                        className="w-2 h-2 rounded-full block"
+                        style={{ backgroundColor: swatch.bar }}
+                      />
+                    ) : (
+                      <span
+                        className="w-2 h-2 rounded-[2.5px] block"
+                        style={{
+                          backgroundColor: swatch.bar,
+                          opacity: row.depth >= 2 ? 0.72 : 1,
+                        }}
+                      />
+                    )}
+                  </span>
+
+                  {/* Name or inline rename input */}
+                  <div className="min-w-0 flex-1">
+                    {editingId === row.id ? (
+                      <input
+                        autoFocus
+                        type="text"
+                        value={editingDraft}
+                        onChange={(e) => setEditingDraft(e.target.value)}
+                        onBlur={commitInlineEdit}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commitInlineEdit();
+                          if (e.key === 'Escape') setEditingId(null);
+                        }}
+                        className={`w-full text-xs px-1.5 py-0.5 rounded border focus:outline-none ${
+                          isDark
+                            ? 'bg-[#090B0E] border-indigo-400 text-white'
+                            : 'bg-white border-indigo-500 text-zinc-900'
+                        }`}
+                      />
+                    ) : (
+                      <span
+                        className={`block truncate ${
+                          isGroup
+                            ? 'text-[12.5px] font-semibold'
+                            : isMilestone
+                              ? 'text-xs font-medium'
+                              : row.depth >= 2
+                                ? 'text-xs font-normal'
+                                : 'text-xs font-medium'
+                        }`}
+                        style={{
+                          color:
+                            row.depth >= 2 && !isGroup && !isMilestone
+                              ? theme.textSecondary
+                              : theme.textPrimary,
+                        }}
+                      >
+                        {row.item.name}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Date tag when no extra metadata columns are shown */}
+                  {visibleColumns.length === 0 && (
                     <span
-                      className={`block truncate ${
-                        isGroup
-                          ? 'text-[12.5px] font-semibold'
-                          : isMilestone
-                            ? 'text-xs font-medium'
-                            : row.depth >= 2
-                              ? 'text-xs font-normal'
-                              : 'text-xs font-medium'
-                      }`}
-                      style={{
-                        color:
-                          row.depth >= 2 && !isGroup && !isMilestone
-                            ? theme.textSecondary
-                            : theme.textPrimary,
-                      }}
+                      className="ml-2 text-[10.5px] tabular-nums shrink-0 group-hover:hidden"
+                      style={{ color: theme.textMuted }}
                     >
-                      {row.item.name}
+                      {row.item.type === 'milestone'
+                        ? formatShortDate(row.item.date)
+                        : row.computedStart
+                          ? formatShortDate(row.computedStart)
+                          : '—'}
                     </span>
                   )}
                 </div>
 
-                {/* Date tag (hidden on hover when quick actions appear) */}
-                <span
-                  className="ml-2 text-[10.5px] tabular-nums shrink-0 group-hover:hidden"
-                  style={{ color: theme.textMuted }}
-                >
-                  {row.item.type === 'milestone'
-                    ? formatShortDate(row.item.date)
-                    : row.computedStart
-                      ? formatShortDate(row.computedStart)
-                      : '—'}
-                </span>
+                {/* Dynamic metadata columns */}
+                {visibleColumns.map((col) => {
+                  const val = getItemFieldValue(row.item, col);
+                  const isColorDriver = settings.colorByField === col && !isGroup;
+                  return (
+                    <div
+                      key={col}
+                      className="w-21 shrink-0 h-full px-1.5 border-l flex items-center overflow-hidden"
+                      style={{ borderColor: theme.gridLine }}
+                      title={val ?? ''}
+                    >
+                      {val ? (
+                        isColorDriver ? (
+                          <span
+                            className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold truncate max-w-full tabular-nums"
+                            style={{
+                              backgroundColor: swatch.softBg,
+                              color: swatch.softText,
+                            }}
+                          >
+                            {val}
+                          </span>
+                        ) : (
+                          <span
+                            className="text-[11px] truncate tabular-nums"
+                            style={{ color: theme.textSecondary }}
+                          >
+                            {val}
+                          </span>
+                        )
+                      ) : (
+                        <span className="text-[10.5px] opacity-25">—</span>
+                      )}
+                    </div>
+                  );
+                })}
 
-                {/* Hover row actions */}
+                {/* Separate Start Date column when metadata columns are shown */}
+                {visibleColumns.length > 0 && (
+                  <div
+                    className="w-14 shrink-0 h-full pr-2.5 border-l flex items-center justify-end text-[10.5px] tabular-nums"
+                    style={{
+                      borderColor: theme.gridLine,
+                      color: theme.textMuted,
+                    }}
+                  >
+                    {row.item.type === 'milestone'
+                      ? formatShortDate(row.item.date)
+                      : row.computedStart
+                        ? formatShortDate(row.computedStart)
+                        : '—'}
+                  </div>
+                )}
+
+                {/* Hover row actions overlay (pinned neatly to right edge) */}
                 <div
-                  className="hidden group-hover:flex items-center gap-0.5 ml-1 shrink-0"
+                  className="hidden group-hover:flex items-center gap-0.5 absolute right-1.5 top-1/2 -translate-y-1/2 px-1 py-0.5 rounded-md border shadow-xs"
+                  style={{
+                    backgroundColor: isSelected
+                      ? theme.rowSelectedBg
+                      : theme.sidebarBg,
+                    borderColor: theme.divider,
+                  }}
                   onClick={(e) => e.stopPropagation()}
                 >
                   {!isMilestone && (
@@ -303,59 +426,63 @@ export function TaskSidebar({
                       <Plus className="w-3 h-3" />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    disabled={row.indexInParent === 0}
-                    onClick={() => moveItem(row.id, 'up')}
-                    title="Move up"
-                    className={`p-1 rounded ${
-                      row.indexInParent === 0
-                        ? 'opacity-25 cursor-not-allowed'
-                        : isDark
-                          ? 'hover:bg-white/10 text-zinc-300 cursor-pointer'
-                          : 'hover:bg-zinc-200/80 text-zinc-600 cursor-pointer'
-                    }`}
-                  >
-                    <ArrowUp className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={row.indexInParent === row.siblingCount - 1}
-                    onClick={() => moveItem(row.id, 'down')}
-                    title="Move down"
-                    className={`p-1 rounded ${
-                      row.indexInParent === row.siblingCount - 1
-                        ? 'opacity-25 cursor-not-allowed'
-                        : isDark
-                          ? 'hover:bg-white/10 text-zinc-300 cursor-pointer'
-                          : 'hover:bg-zinc-200/80 text-zinc-600 cursor-pointer'
-                    }`}
-                  >
-                    <ArrowDown className="w-3 h-3" />
-                  </button>
-                  {row.depth > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => outdent(row.id)}
-                      title="Outdent"
-                      className={`p-1 rounded cursor-pointer ${
-                        isDark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-zinc-200/80 text-zinc-600'
-                      }`}
-                    >
-                      <IndentDecrease className="w-3 h-3" />
-                    </button>
-                  )}
-                  {canIndent && (
-                    <button
-                      type="button"
-                      onClick={() => indent(row.id)}
-                      title="Indent under previous row"
-                      className={`p-1 rounded cursor-pointer ${
-                        isDark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-zinc-200/80 text-zinc-600'
-                      }`}
-                    >
-                      <IndentIncrease className="w-3 h-3" />
-                    </button>
+                  {!isFiltered && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={row.indexInParent === 0}
+                        onClick={() => moveItem(row.id, 'up')}
+                        title="Move up"
+                        className={`p-1 rounded ${
+                          row.indexInParent === 0
+                            ? 'opacity-25 cursor-not-allowed'
+                            : isDark
+                              ? 'hover:bg-white/10 text-zinc-300 cursor-pointer'
+                              : 'hover:bg-zinc-200/80 text-zinc-600 cursor-pointer'
+                        }`}
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={row.indexInParent === row.siblingCount - 1}
+                        onClick={() => moveItem(row.id, 'down')}
+                        title="Move down"
+                        className={`p-1 rounded ${
+                          row.indexInParent === row.siblingCount - 1
+                            ? 'opacity-25 cursor-not-allowed'
+                            : isDark
+                              ? 'hover:bg-white/10 text-zinc-300 cursor-pointer'
+                              : 'hover:bg-zinc-200/80 text-zinc-600 cursor-pointer'
+                        }`}
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                      {row.depth > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => outdent(row.id)}
+                          title="Outdent"
+                          className={`p-1 rounded cursor-pointer ${
+                            isDark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-zinc-200/80 text-zinc-600'
+                          }`}
+                        >
+                          <IndentDecrease className="w-3 h-3" />
+                        </button>
+                      )}
+                      {canIndent && (
+                        <button
+                          type="button"
+                          onClick={() => indent(row.id)}
+                          title="Indent under previous row"
+                          className={`p-1 rounded cursor-pointer ${
+                            isDark ? 'hover:bg-white/10 text-zinc-300' : 'hover:bg-zinc-200/80 text-zinc-600'
+                          }`}
+                        >
+                          <IndentIncrease className="w-3 h-3" />
+                        </button>
+                      )}
+                    </>
                   )}
                   <button
                     type="button"

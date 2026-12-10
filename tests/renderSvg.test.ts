@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderStandaloneSvg } from '@/core/renderSvg';
-import { createDefaultProject } from '@/core/templates';
+import { createDefaultProject, PROJECT_TEMPLATES } from '@/core/templates';
 
 describe('renderStandaloneSvg', () => {
   it('produces valid standalone SVG containing header, bars, milestones, and legend', () => {
@@ -27,6 +27,22 @@ describe('renderStandaloneSvg', () => {
     }
     const svg = renderStandaloneSvg(project, { includeLegend: true });
     expect(svg).toContain('#2E8B57');
+  });
+
+  it('renders dynamic metadata columns, filtered rows, and semantic field legend in SVG', () => {
+    const outageTpl = PROJECT_TEMPLATES.find((t) => t.id === 'grid-outages')!;
+    const project = outageTpl.create();
+    const svg = renderStandaloneSvg(
+      project,
+      { includeLegend: true },
+      { filter: { query: '', fields: { Status: ['Forced'] } } },
+    );
+
+    expect(svg).toContain('VOLTAGE');
+    expect(svg).toContain('STATUS');
+    expect(svg).toContain('Status:');
+    expect(svg).toContain('Oakridge Unit 1 Boiler Tube Repair');
+    expect(svg).not.toContain('Line 3401 Breaker &amp; Relay Testing');
   });
 
   it('supports dark mode and transparent background without outer card rect', () => {

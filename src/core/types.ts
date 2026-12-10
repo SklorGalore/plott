@@ -62,6 +62,12 @@ export interface ProjectSettings {
   showAssignees: boolean;
   showDependencies: boolean;
   showLegend: boolean;
+  /** Metadata field names shown as aligned columns in the sidebar & exports */
+  visibleColumns: string[];
+  /** Metadata field name (or "Assignee") driving dynamic bar/milestone coloring */
+  colorByField: string | null;
+  /** User-customized value -> color overrides per field: colorFieldMap[field][value] = color */
+  colorFieldMap: Record<string, Record<string, ItemColor>>;
 }
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
@@ -75,13 +81,30 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   showAssignees: true,
   showDependencies: true,
   showLegend: true,
+  visibleColumns: [],
+  colorByField: null,
+  colorFieldMap: {},
 };
+
+export interface FilterState {
+  query: string;
+  /** Selected allowed values per field name (OR within a field, AND across fields) */
+  fields: Record<string, string[]>;
+}
+
+export const EMPTY_FILTER: FilterState = {
+  query: '',
+  fields: {},
+};
+
+export type ItemMetadata = Record<string, string>;
 
 export interface GroupItem {
   id: string;
   type: 'group';
   name: string;
   color?: ItemColor;
+  meta?: ItemMetadata;
   collapsed?: boolean;
   children: GanttItem[];
 }
@@ -96,6 +119,7 @@ export interface TaskItem {
   color?: ItemColor;
   assignee?: string;
   notes?: string;
+  meta?: ItemMetadata;
   dependsOn?: string[]; // Predecessor item IDs (Finish-to-Start)
   collapsed?: boolean;
   children?: GanttItem[];
@@ -109,6 +133,7 @@ export interface MilestoneItem {
   color?: ItemColor;
   assignee?: string;
   notes?: string;
+  meta?: ItemMetadata;
   dependsOn?: string[]; // Predecessor item IDs (Finish-to-Start)
 }
 
@@ -145,6 +170,7 @@ export interface ExportOptions {
   background: 'card' | 'transparent';
   includeHeader: boolean;
   includeLegend: boolean;
+  useActiveFilter: boolean;
   sidebarWidth: number;
   padding: number;
 }
@@ -155,6 +181,7 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   background: 'card',
   includeHeader: true,
   includeLegend: true,
-  sidebarWidth: 330,
+  useActiveFilter: true,
+  sidebarWidth: 320,
   padding: 28,
 };

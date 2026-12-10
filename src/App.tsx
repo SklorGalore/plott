@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeDrawer } from '@/components/CodeDrawer';
 import { CsvImportModal } from '@/components/CsvImportModal';
 import { ExportModal } from '@/components/ExportModal';
+import { FilterColorBar } from '@/components/FilterColorBar';
 import { InspectorPanel } from '@/components/InspectorPanel';
 import { TaskSidebar } from '@/components/TaskSidebar';
 import { TimelineCanvas } from '@/components/TimelineCanvas';
@@ -11,13 +12,29 @@ import { THEME_TOKENS } from '@/core/themes';
 import { GanttProvider, useGanttStore } from '@/store/useGanttStore';
 
 function Workspace() {
-  const { project, selectedId, drawer, selectItem, setDrawer, deleteItem, undo, redo } =
-    useGanttStore();
+  const {
+    project,
+    filter,
+    selectedId,
+    drawer,
+    selectItem,
+    setDrawer,
+    deleteItem,
+    undo,
+    redo,
+  } = useGanttStore();
 
-  const layout = useMemo(() => computeChartLayout(project), [project]);
+  const layout = useMemo(
+    () => computeChartLayout(project, { filter }),
+    [project, filter],
+  );
   const theme = THEME_TOKENS[project.settings.theme];
 
+  const colCount = project.settings.visibleColumns?.length ?? 0;
+  const minSidebarForCols = 260 + colCount * 84 + (colCount > 0 ? 56 : 0);
   const [sidebarWidth, setSidebarWidth] = useState(310);
+  const effectiveSidebarWidth = Math.max(sidebarWidth, Math.min(680, minSidebarForCols));
+
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const sidebarScrollRef = useRef<HTMLDivElement>(null);
@@ -104,10 +121,10 @@ function Workspace() {
   const startSidebarResize = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = sidebarWidth;
+    const startW = effectiveSidebarWidth;
 
     const onMove = (ev: PointerEvent) => {
-      const next = Math.max(220, Math.min(480, startW + (ev.clientX - startX)));
+      const next = Math.max(220, Math.min(760, startW + (ev.clientX - startX)));
       setSidebarWidth(next);
     };
     const onUp = () => {
@@ -124,11 +141,15 @@ function Workspace() {
       style={{ backgroundColor: theme.canvasBg, color: theme.textPrimary }}
     >
       <TopBar onScrollToToday={scrollToToday} />
+      <FilterColorBar
+        totalLeafCount={layout.totalLeafCount}
+        matchedLeafCount={layout.matchedLeafCount}
+      />
 
       <main className="flex-1 min-h-0 flex overflow-hidden relative">
         <TaskSidebar
           layout={layout}
-          width={sidebarWidth}
+          width={effectiveSidebarWidth}
           scrollRef={sidebarScrollRef}
           onScroll={handleSidebarScroll}
           hoveredId={hoveredId}

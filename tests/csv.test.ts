@@ -67,12 +67,23 @@ describe('CSV import', () => {
     expect(res.summary.warnings.some((w) => w.includes('circular'))).toBe(true);
   });
 
-  it('generates a valid sample CSV that imports cleanly with zero warnings', () => {
+  it('generates a valid sample CSV that imports cleanly with custom metadata columns and zero warnings', () => {
     const sample = generateSampleCsv();
     const res = importProjectFromCsv(sample);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.summary.warnings).toHaveLength(0);
-    expect(res.summary.dependencyCount).toBeGreaterThanOrEqual(5);
+    expect(res.summary.dependencyCount).toBeGreaterThanOrEqual(2);
+    expect(res.summary.customColumns).toEqual(['Status', 'Voltage', 'MW', 'Recall']);
+    expect(res.project.settings.visibleColumns).toEqual(['Status', 'Voltage', 'MW']);
+
+    const rows = flattenVisibleRows(res.items);
+    const firstTask = rows.find((r) => r.item.id === 'out-1');
+    expect(firstTask?.item.meta).toEqual({
+      Status: 'Approved',
+      Voltage: '345 kV',
+      MW: '0',
+      Recall: '4h',
+    });
   });
 });
