@@ -2,11 +2,12 @@ import { z } from 'zod';
 import { epochDayToIso, isValidIsoDate, parseIsoToEpochDay } from './dates';
 import { createItemId } from './tree';
 import {
-  COLOR_TOKENS,
   DEFAULT_SETTINGS,
-  type ColorToken,
+  isColorToken,
+  normalizeHexColor,
   type GanttItem,
   type GanttProject,
+  type ItemColor,
 } from './types';
 
 function coerceDateValue(val: unknown): unknown {
@@ -27,7 +28,22 @@ const isoDateSchema = z.preprocess(
     .refine(isValidIsoDate, { message: 'Must be a valid ISO date (YYYY-MM-DD)' }),
 );
 
-const colorTokenSchema = z.enum(COLOR_TOKENS as unknown as [ColorToken, ...ColorToken[]]);
+const itemColorSchema = z
+  .string()
+  .trim()
+  .transform((val, ctx): ItemColor => {
+    const lower = val.toLowerCase();
+    if (isColorToken(lower)) return lower;
+    const hex = normalizeHexColor(val);
+    if (hex) return hex;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Invalid color "${val}". Use a palette token (e.g. indigo, teal) or hex color (#RRGGBB).`,
+    });
+    return z.NEVER;
+  });
+
+const dependsOnSchema = z.array(z.string().trim().min(1)).optional();
 
 const settingsSchema = z
   .object({
@@ -39,6 +55,7 @@ const settingsSchema = z
     showToday: z.boolean().optional(),
     showProgress: z.boolean().optional(),
     showAssignees: z.boolean().optional(),
+    showDependencies: z.boolean().optional(),
     showLegend: z.boolean().optional(),
   })
   .optional()
@@ -52,9 +69,10 @@ const rawMilestoneSchema = z.object({
   type: z.literal('milestone'),
   name: z.string().min(1, 'Milestone name is required'),
   date: isoDateSchema,
-  color: colorTokenSchema.optional(),
+  color: itemColorSchema.optional(),
   assignee: z.string().optional(),
   notes: z.string().optional(),
+  dependsOn: dependsOnSchema,
 });
 
 const rawItemSchema: z.ZodType<GanttItem> = z.lazy(() =>
@@ -64,7 +82,7 @@ const rawItemSchema: z.ZodType<GanttItem> = z.lazy(() =>
         id: z.string().min(1).optional(),
         type: z.literal('group'),
         name: z.string().min(1, 'Group name is required'),
-        color: colorTokenSchema.optional(),
+        color: itemColorSchema.optional(),
         collapsed: z.boolean().optional(),
         children: z.array(rawItemSchema).default([]),
       }),
@@ -75,9 +93,10 @@ const rawItemSchema: z.ZodType<GanttItem> = z.lazy(() =>
         start: isoDateSchema,
         end: isoDateSchema,
         progress: z.number().min(0).max(100).optional(),
-        color: colorTokenSchema.optional(),
+        color: itemColorSchema.optional(),
         assignee: z.string().optional(),
         notes: z.string().optional(),
+        dependsOn: dependsOnSchema,
         collapsed: z.boolean().optional(),
         children: z.array(rawItemSchema).optional(),
       }),

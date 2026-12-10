@@ -12,12 +12,16 @@ import { validateProjectData } from '@/core/schema';
 import { createDefaultProject } from '@/core/templates';
 import {
   addChildItem,
+  addDependencyLink,
+  collectAllIds,
+  createItemId,
   deleteItemById,
   duplicateItemById,
   findItemById,
   indentItem,
   moveItemVertical,
   outdentItem,
+  removeDependencyLink,
   updateItemById,
 } from '@/core/tree';
 import type { GanttItem, GanttProject, ProjectSettings } from '@/core/types';
@@ -25,7 +29,7 @@ import type { GanttItem, GanttProject, ProjectSettings } from '@/core/types';
 const STORAGE_KEY = 'p-gantt:v1:project';
 const MAX_HISTORY = 50;
 
-export type DrawerMode = 'none' | 'code' | 'export';
+export type DrawerMode = 'none' | 'code' | 'export' | 'csv';
 
 interface StoreState {
   project: GanttProject;
@@ -37,6 +41,7 @@ interface StoreState {
 
 type Action =
   | { type: 'SET_PROJECT'; project: GanttProject; pushHistory?: boolean }
+  | { type: 'APPEND_ITEMS'; items: GanttItem[] }
   | { type: 'UPDATE_META'; title?: string; subtitle?: string }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<ProjectSettings> }
   | { type: 'UPDATE_ITEM'; id: string; updater: (item: GanttItem) => GanttItem }
@@ -46,11 +51,57 @@ type Action =
   | { type: 'MOVE_ITEM'; id: string; direction: 'up' | 'down' }
   | { type: 'INDENT_ITEM'; id: string }
   | { type: 'OUTDENT_ITEM'; id: string }
+  | { type: 'ADD_DEPENDENCY'; fromId: string; toId: string }
+  | { type: 'REMOVE_DEPENDENCY'; fromId: string; toId: string }
   | { type: 'TOGGLE_COLLAPSE'; id: string }
   | { type: 'SELECT'; id: string | null }
   | { type: 'SET_DRAWER'; drawer: DrawerMode }
   | { type: 'UNDO' }
   | { type: 'REDO' };
+
+function remapCollidingIds(incoming: GanttItem[], existingIds: Set<string>): GanttItem[] {
+  const idMap = new Map<string, string>();
+  const used = new Set(existingIds);
+
+  function planRemap(list: GanttItem[]) {
+    for (const item of list) {
+      if (used.has(item.id)) {
+        let next = createItemId(item.type);
+        while (used.has(next)) next = createItemId(item.type);
+        idMap.set(item.id, next);
+        used.add(next);
+      } else {
+        used.add(item.id);
+      }
+      if (item.type === 'group') planRemap(item.children);
+      else if (item.type === 'task' && item.children) planRemap(item.children);
+    }
+  }
+
+  planRemap(incoming);
+  if (idMap.size === 0) return incoming;
+
+  function applyRemap(list: GanttItem[]): GanttItem[] {
+    return list.map((item) => {
+      const nextId = idMap.get(item.id) ?? item.id;
+      if (item.type === 'group') {
+        return { ...item, id: nextId, children: applyRemap(item.children) };
+      }
+      const nextDeps = item.dependsOn?.map((d) => idMap.get(d) ?? d);
+      if (item.type === 'task') {
+        return {
+          ...item,
+          id: nextId,
+          dependsOn: nextDeps,
+          children: item.children ? applyRemap(item.children) : undefined,
+        };
+      }
+      return { ...item, id: nextId, dependsOn: nextDeps };
+    });
+  }
+
+  return applyRemap(incoming);
+}
 
 function commitProject(
   state: StoreState,
@@ -80,6 +131,16 @@ function reducer(state: StoreState, action: Action): StoreState {
         ...next,
         selectedId: stillExists ? next.selectedId : null,
       };
+    }
+
+    case 'APPEND_ITEMS': {
+      if (action.items.length === 0) return state;
+      const existingIds = collectAllIds(state.project.items);
+      const safeIncoming = remapCollidingIds(action.items, existingIds);
+      return commitProject(state, {
+        ...state.project,
+        items: [...state.project.items, ...safeIncoming],
+      });
     }
 
     case 'UPDATE_META':
@@ -149,6 +210,18 @@ function reducer(state: StoreState, action: Action): StoreState {
       return commitProject(state, { ...state.project, items: nextItems });
     }
 
+    case 'ADD_DEPENDENCY': {
+      const nextItems = addDependencyLink(state.project.items, action.fromId, action.toId);
+      if (nextItems === state.project.items) return state;
+      return commitProject(state, { ...state.project, items: nextItems });
+    }
+
+    case 'REMOVE_DEPENDENCY': {
+      const nextItems = removeDependencyLink(state.project.items, action.fromId, action.toId);
+      if (nextItems === state.project.items) return state;
+      return commitProject(state, { ...state.project, items: nextItems });
+    }
+
     case 'TOGGLE_COLLAPSE': {
       const nextItems = updateItemById(state.project.items, action.id, (item) => {
         if (item.type === 'milestone') return item;
@@ -199,11 +272,14 @@ function reducer(state: StoreState, action: Action): StoreState {
 
 function loadInitialProject(): GanttProject {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultProject();
-    const parsed = JSON.parse(raw);
-    const validated = validateProjectData(parsed);
-    if (validated.ok) return validated.project;
+    if (typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function') {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const validated = validateProjectData(parsed);
+        if (validated.ok) return validated.project;
+      }
+    }
   } catch {
     // Fallback to default template
   }
@@ -218,6 +294,7 @@ interface GanttContextValue {
   canUndo: boolean;
   canRedo: boolean;
   setProject: (project: GanttProject, pushHistory?: boolean) => void;
+  appendItems: (items: GanttItem[]) => void;
   updateMeta: (meta: { title?: string; subtitle?: string }) => void;
   updateSettings: (patch: Partial<ProjectSettings>) => void;
   updateItem: (id: string, updater: (item: GanttItem) => GanttItem) => void;
@@ -227,6 +304,8 @@ interface GanttContextValue {
   moveItem: (id: string, direction: 'up' | 'down') => void;
   indent: (id: string) => void;
   outdent: (id: string) => void;
+  addDependency: (fromId: string, toId: string) => void;
+  removeDependency: (fromId: string, toId: string) => void;
   toggleCollapse: (id: string) => void;
   selectItem: (id: string | null) => void;
   setDrawer: (drawer: DrawerMode) => void;
@@ -245,11 +324,12 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     drawer: 'none' as DrawerMode,
   }));
 
-  // Debounced auto-save to localStorage
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.project));
+        if (typeof window.localStorage?.setItem === 'function') {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state.project));
+        }
       } catch {
         // Ignore storage quota errors
       }
@@ -260,6 +340,10 @@ export function GanttProvider({ children }: { children: ReactNode }) {
   const setProject = useCallback(
     (project: GanttProject, pushHistory = true) =>
       dispatch({ type: 'SET_PROJECT', project, pushHistory }),
+    [],
+  );
+  const appendItems = useCallback(
+    (items: GanttItem[]) => dispatch({ type: 'APPEND_ITEMS', items }),
     [],
   );
   const updateMeta = useCallback(
@@ -292,6 +376,14 @@ export function GanttProvider({ children }: { children: ReactNode }) {
   );
   const indent = useCallback((id: string) => dispatch({ type: 'INDENT_ITEM', id }), []);
   const outdent = useCallback((id: string) => dispatch({ type: 'OUTDENT_ITEM', id }), []);
+  const addDependency = useCallback(
+    (fromId: string, toId: string) => dispatch({ type: 'ADD_DEPENDENCY', fromId, toId }),
+    [],
+  );
+  const removeDependency = useCallback(
+    (fromId: string, toId: string) => dispatch({ type: 'REMOVE_DEPENDENCY', fromId, toId }),
+    [],
+  );
   const toggleCollapse = useCallback(
     (id: string) => dispatch({ type: 'TOGGLE_COLLAPSE', id }),
     [],
@@ -318,6 +410,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       canUndo: state.past.length > 0,
       canRedo: state.future.length > 0,
       setProject,
+      appendItems,
       updateMeta,
       updateSettings,
       updateItem,
@@ -327,6 +420,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       moveItem,
       indent,
       outdent,
+      addDependency,
+      removeDependency,
       toggleCollapse,
       selectItem,
       setDrawer,
@@ -341,6 +436,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       state.past.length,
       state.future.length,
       setProject,
+      appendItems,
       updateMeta,
       updateSettings,
       updateItem,
@@ -350,6 +446,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       moveItem,
       indent,
       outdent,
+      addDependency,
+      removeDependency,
       toggleCollapse,
       selectItem,
       setDrawer,

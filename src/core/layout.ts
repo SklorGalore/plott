@@ -46,9 +46,22 @@ export interface RowGeometry {
   secondaryLabel?: string;
 }
 
+export interface DependencyEdge {
+  id: string;
+  fromId: string;
+  toId: string;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  path: string;
+  arrowPath: string;
+}
+
 export interface ChartLayout {
   rows: FlatRow[];
   rowGeometries: RowGeometry[];
+  dependencyEdges: DependencyEdge[];
   startDay: number;
   endDay: number;
   totalDays: number;
@@ -92,6 +105,164 @@ export function estimateTextWidth(text: string, fontSize = 11.5): number {
     }
   }
   return Math.ceil(units * fontSize);
+}
+
+function fmtCoord(n: number): string {
+  return Number(n.toFixed(1)).toString();
+}
+
+/**
+ * Converts a sequence of orthogonal waypoints into a crisp SVG path
+ * with smooth quadratic rounded corners.
+ */
+export function buildRoundedPolylinePath(
+  rawPoints: [number, number][],
+  maxRadius = 6,
+): string {
+  // Remove consecutive duplicate points
+  const deduped: [number, number][] = [];
+  for (const pt of rawPoints) {
+    const prev = deduped[deduped.length - 1];
+    if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 0.25) {
+      deduped.push(pt);
+    }
+  }
+
+  // Collapse collinear intermediate points
+  const pts: [number, number][] = [];
+  for (let i = 0; i < deduped.length; i++) {
+    const prev = pts[pts.length - 1];
+    const curr = deduped[i];
+    const next = deduped[i + 1];
+    if (prev && next) {
+      const sameX = Math.abs(prev[0] - curr[0]) < 0.25 && Math.abs(curr[0] - next[0]) < 0.25;
+      const sameY = Math.abs(prev[1] - curr[1]) < 0.25 && Math.abs(curr[1] - next[1]) < 0.25;
+      if (sameX || sameY) continue;
+    }
+    pts.push(curr);
+  }
+
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${fmtCoord(pts[0][0])} ${fmtCoord(pts[0][1])}`;
+
+  const segments: string[] = [`M ${fmtCoord(pts[0][0])} ${fmtCoord(pts[0][1])}`];
+
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const next = pts[i + 1];
+
+    const v1x = curr[0] - prev[0];
+    const v1y = curr[1] - prev[1];
+    const d1 = Math.hypot(v1x, v1y);
+
+    const v2x = next[0] - curr[0];
+    const v2y = next[1] - curr[1];
+    const d2 = Math.hypot(v2x, v2y);
+
+    const r = Math.min(maxRadius, d1 / 2, d2 / 2);
+    if (r < 0.5) {
+      segments.push(`L ${fmtCoord(curr[0])} ${fmtCoord(curr[1])}`);
+      continue;
+    }
+
+    const beforeX = curr[0] - (v1x / d1) * r;
+    const beforeY = curr[1] - (v1y / d1) * r;
+    const afterX = curr[0] + (v2x / d2) * r;
+    const afterY = curr[1] + (v2y / d2) * r;
+
+    segments.push(`L ${fmtCoord(beforeX)} ${fmtCoord(beforeY)}`);
+    segments.push(
+      `Q ${fmtCoord(curr[0])} ${fmtCoord(curr[1])} ${fmtCoord(afterX)} ${fmtCoord(afterY)}`,
+    );
+  }
+
+  const last = pts[pts.length - 1];
+  segments.push(`L ${fmtCoord(last[0])} ${fmtCoord(last[1])}`);
+  return segments.join(' ');
+}
+
+export function getEdgeAnchors(
+  geom: RowGeometry,
+  offsetX = 0,
+  widthDelta = 0,
+): { leftX: number; rightX: number; y: number } | null {
+  if (geom.kind === 'empty') return null;
+  if (geom.kind === 'milestone') {
+    const halfDiag = geom.milestoneSize * 0.72;
+    const cx = geom.milestoneCx + offsetX;
+    return {
+      leftX: cx - halfDiag - 1,
+      rightX: cx + halfDiag + 1,
+      y: geom.centerY,
+    };
+  }
+  const bx = geom.barX + offsetX;
+  const bw = Math.max(8, geom.barWidth + widthDelta);
+  return {
+    leftX: bx,
+    rightX: bx + bw,
+    y: geom.centerY,
+  };
+}
+
+export function computeDependencyEdge(
+  fromGeom: RowGeometry,
+  toGeom: RowGeometry,
+  fromOffsetX = 0,
+  fromWidthDelta = 0,
+  toOffsetX = 0,
+  toWidthDelta = 0,
+): DependencyEdge | null {
+  const fromAnchor = getEdgeAnchors(fromGeom, fromOffsetX, fromWidthDelta);
+  const toAnchor = getEdgeAnchors(toGeom, toOffsetX, toWidthDelta);
+  if (!fromAnchor || !toAnchor) return null;
+
+  const startX = fromAnchor.rightX + 1;
+  const startY = fromAnchor.y;
+  const endX = toAnchor.leftX - 1;
+  const endY = toAnchor.y;
+  const lineEndX = endX - 4.5;
+
+  let waypoints: [number, number][];
+
+  if (lineEndX >= startX + 12) {
+    const turnX = Math.min(startX + 16, (startX + lineEndX) / 2);
+    waypoints = [
+      [startX, startY],
+      [turnX, startY],
+      [turnX, endY],
+      [lineEndX, endY],
+    ];
+  } else {
+    const exitX = startX + 11;
+    const entryX = lineEndX - 11;
+    const corridorY =
+      endY >= startY ? fromGeom.y + fromGeom.height : fromGeom.y;
+    waypoints = [
+      [startX, startY],
+      [exitX, startY],
+      [exitX, corridorY],
+      [entryX, corridorY],
+      [entryX, endY],
+      [lineEndX, endY],
+    ];
+  }
+
+  const path = buildRoundedPolylinePath(waypoints, 6);
+  const arrowPath = `M ${fmtCoord(endX - 5.5)} ${fmtCoord(endY - 3.2)} L ${fmtCoord(endX)} ${fmtCoord(endY)} L ${fmtCoord(endX - 5.5)} ${fmtCoord(endY + 3.2)} Z`;
+
+  return {
+    id: `${fromGeom.row.id}->${toGeom.row.id}`,
+    fromId: fromGeom.row.id,
+    toId: toGeom.row.id,
+    startX,
+    startY,
+    endX,
+    endY,
+    path,
+    arrowPath,
+  };
 }
 
 export function computeChartLayout(
@@ -280,7 +451,6 @@ export function computeChartLayout(
       };
     }
 
-    // Standard task or subtask bar
     const isSubtask = row.depth >= 2;
     const h = isSubtask ? subtaskBarHeight : barHeight;
     const barY = centerY - h / 2;
@@ -316,9 +486,32 @@ export function computeChartLayout(
     };
   });
 
+  // Compute Finish-to-Start dependency connector edges between visible rows
+  const dependencyEdges: DependencyEdge[] = [];
+  if (settings.showDependencies) {
+    const geomById = new Map<string, RowGeometry>();
+    for (const g of rowGeometries) {
+      geomById.set(g.row.id, g);
+    }
+
+    for (const toGeom of rowGeometries) {
+      const item = toGeom.row.item;
+      if (item.type === 'group' || !item.dependsOn || item.dependsOn.length === 0) {
+        continue;
+      }
+      for (const fromId of item.dependsOn) {
+        const fromGeom = geomById.get(fromId);
+        if (!fromGeom || fromGeom.row.id === toGeom.row.id) continue;
+        const edge = computeDependencyEdge(fromGeom, toGeom);
+        if (edge) dependencyEdges.push(edge);
+      }
+    }
+  }
+
   return {
     rows,
     rowGeometries,
+    dependencyEdges,
     startDay,
     endDay,
     totalDays,

@@ -37,6 +37,7 @@ const fixtureProject: GanttProject = {
           name: 'Release',
           date: '2026-04-26',
           color: 'rose',
+          dependsOn: ['wide-task', 'narrow-task'],
         },
       ],
     },
@@ -68,6 +69,9 @@ describe('computeChartLayout', () => {
 
     expect(layout.todayX).not.toBeNull();
     expect(layout.weekendBands.length).toBeGreaterThan(0);
+    expect(layout.dependencyEdges).toHaveLength(2);
+    expect(layout.dependencyEdges[0].path).toContain('M ');
+    expect(layout.dependencyEdges[0].arrowPath).toContain('Z');
   });
 
   it('adjusts row height for compact density and hides weekends in month/quarter zoom', () => {

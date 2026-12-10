@@ -24,6 +24,33 @@ export const COLOR_TOKENS: readonly ColorToken[] = [
   'slate',
 ] as const;
 
+/** Either a curated palette token or a custom hex color (#RGB or #RRGGBB) */
+export type ItemColor = ColorToken | `#${string}`;
+
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+export function isColorToken(val: string): val is ColorToken {
+  return (COLOR_TOKENS as readonly string[]).includes(val);
+}
+
+export function isHexColor(val: string): val is `#${string}` {
+  return HEX_COLOR_RE.test(val.trim());
+}
+
+export function normalizeHexColor(val: string): `#${string}` | null {
+  const trimmed = val.trim();
+  if (!HEX_COLOR_RE.test(trimmed)) return null;
+  if (trimmed.length === 4) {
+    const [, r, g, b] = trimmed;
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase() as `#${string}`;
+  }
+  return trimmed.toUpperCase() as `#${string}`;
+}
+
+export function isValidItemColor(val: string): val is ItemColor {
+  return isColorToken(val) || isHexColor(val);
+}
+
 export interface ProjectSettings {
   theme: ThemeMode;
   palette: PaletteId;
@@ -33,6 +60,7 @@ export interface ProjectSettings {
   showToday: boolean;
   showProgress: boolean;
   showAssignees: boolean;
+  showDependencies: boolean;
   showLegend: boolean;
 }
 
@@ -45,6 +73,7 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   showToday: true,
   showProgress: true,
   showAssignees: true,
+  showDependencies: true,
   showLegend: true,
 };
 
@@ -52,7 +81,7 @@ export interface GroupItem {
   id: string;
   type: 'group';
   name: string;
-  color?: ColorToken;
+  color?: ItemColor;
   collapsed?: boolean;
   children: GanttItem[];
 }
@@ -64,9 +93,10 @@ export interface TaskItem {
   start: string; // YYYY-MM-DD
   end: string; // Inclusive YYYY-MM-DD (>= start)
   progress?: number; // 0..100
-  color?: ColorToken;
+  color?: ItemColor;
   assignee?: string;
   notes?: string;
+  dependsOn?: string[]; // Predecessor item IDs (Finish-to-Start)
   collapsed?: boolean;
   children?: GanttItem[];
 }
@@ -76,9 +106,10 @@ export interface MilestoneItem {
   type: 'milestone';
   name: string;
   date: string; // YYYY-MM-DD
-  color?: ColorToken;
+  color?: ItemColor;
   assignee?: string;
   notes?: string;
+  dependsOn?: string[]; // Predecessor item IDs (Finish-to-Start)
 }
 
 export type GanttItem = GroupItem | TaskItem | MilestoneItem;
@@ -99,7 +130,7 @@ export interface FlatRow {
   siblingCount: number;
   hasChildren: boolean;
   isCollapsed: boolean;
-  resolvedColor: ColorToken;
+  resolvedColor: ItemColor;
   /** Effective date span for rendering (rolled up for groups/parents with children) */
   computedStart: string | null;
   computedEnd: string | null;

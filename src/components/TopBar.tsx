@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Code2,
   Download,
+  FileSpreadsheet,
   LayoutTemplate,
   Moon,
   Redo2,
@@ -332,6 +333,7 @@ export function TopBar({ onScrollToToday }: TopBarProps) {
                   [
                     ['showWeekends', 'Weekend shading'],
                     ['showToday', 'Today vertical line'],
+                    ['showDependencies', 'Dependency arrows'],
                     ['showProgress', 'Progress fills'],
                     ['showAssignees', 'Assignees / tags'],
                     ['showLegend', 'Color legend (in export)'],
@@ -363,6 +365,19 @@ export function TopBar({ onScrollToToday }: TopBarProps) {
           className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${subtleBtnCls}`}
         >
           {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </button>
+
+        {/* Import CSV Modal Toggle */}
+        <button
+          type="button"
+          onClick={() => setDrawer(drawer === 'csv' ? 'none' : 'csv')}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+            drawer === 'csv' ? activeBtnCls : subtleBtnCls
+          }`}
+          title="Import tasks and dependencies from CSV"
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5" />
+          <span className="hidden lg:inline">Import CSV</span>
         </button>
 
         {/* Code / YAML-JSON Drawer Toggle */}

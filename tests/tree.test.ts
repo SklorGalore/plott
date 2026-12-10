@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addChildItem,
+  addDependencyLink,
   deleteItemById,
   duplicateItemById,
   findItemById,
@@ -8,7 +9,9 @@ import {
   indentItem,
   moveItemVertical,
   outdentItem,
+  removeDependencyLink,
   updateItemById,
+  wouldCreateCycle,
 } from '@/core/tree';
 import type { GanttItem } from '@/core/types';
 
@@ -105,5 +108,29 @@ describe('tree operations', () => {
     const dup = duplicateItemById(sampleTree, 't1');
     expect(dup.newId).not.toBeNull();
     expect(flattenVisibleRows(dup.items)).toHaveLength(5);
+  });
+
+  it('manages dependencies safely, prevents cycles, and cleans dangling refs on delete', () => {
+    // Link t1 -> t2 -> m1
+    let tree = addDependencyLink(sampleTree, 't1', 't2');
+    tree = addDependencyLink(tree, 't2', 'm1');
+
+    const m1 = findItemById(tree, 'm1');
+    expect(m1?.type === 'milestone' && m1.dependsOn).toEqual(['t2']);
+
+    // Adding m1 -> t1 would create a cycle
+    expect(wouldCreateCycle(tree, 'm1', 't1')).toBe(true);
+    const unchanged = addDependencyLink(tree, 'm1', 't1');
+    expect(unchanged).toBe(tree);
+
+    // Deleting t2 cleans up m1.dependsOn automatically
+    const afterDelete = deleteItemById(tree, 't2');
+    const m1After = findItemById(afterDelete, 'm1');
+    expect(m1After?.type === 'milestone' && m1After.dependsOn).toBeUndefined();
+
+    // Explicit removeDependencyLink
+    const afterRemove = removeDependencyLink(tree, 't1', 't2');
+    const t2After = findItemById(afterRemove, 't2');
+    expect(t2After?.type === 'task' && t2After.dependsOn).toBeUndefined();
   });
 });

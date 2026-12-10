@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeDrawer } from '@/components/CodeDrawer';
+import { CsvImportModal } from '@/components/CsvImportModal';
 import { ExportModal } from '@/components/ExportModal';
 import { InspectorPanel } from '@/components/InspectorPanel';
 import { TaskSidebar } from '@/components/TaskSidebar';
@@ -153,6 +154,7 @@ function Workspace() {
       </main>
 
       <CodeDrawer />
+      <CsvImportModal />
       <ExportModal />
     </div>
   );

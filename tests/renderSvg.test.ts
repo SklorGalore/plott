@@ -17,6 +17,16 @@ describe('renderStandaloneSvg', () => {
     expect(svg).toContain('WORKSTREAM / TASK');
     expect(svg).toContain('Milestone');
     expect(svg).toContain('TODAY');
+    expect(svg).toContain('pg-dependencies');
+  });
+
+  it('renders custom hex colors in bars and legend', () => {
+    const project = createDefaultProject();
+    if (project.items[0].type === 'group') {
+      project.items[0].color = '#2E8B57';
+    }
+    const svg = renderStandaloneSvg(project, { includeLegend: true });
+    expect(svg).toContain('#2E8B57');
   });
 
   it('supports dark mode and transparent background without outer card rect', () => {

@@ -1,12 +1,19 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   addDays,
   diffDays,
   formatDateRange,
   formatShortDate,
 } from '@/core/dates';
-import type { ChartLayout, RowGeometry } from '@/core/layout';
+import {
+  computeDependencyEdge,
+  getEdgeAnchors,
+  type ChartLayout,
+  type DependencyEdge,
+  type RowGeometry,
+} from '@/core/layout';
 import { getSwatch, THEME_TOKENS } from '@/core/themes';
+import { wouldCreateCycle } from '@/core/tree';
 import { useGanttStore } from '@/store/useGanttStore';
 
 interface TimelineCanvasProps {
@@ -30,6 +37,15 @@ interface DragSession {
   pointerY: number;
 }
 
+interface LinkSession {
+  fromId: string;
+  startX: number;
+  startY: number;
+  cursorX: number;
+  cursorY: number;
+  targetId: string | null;
+}
+
 export function TimelineCanvas({
   layout,
   scrollRef,
@@ -37,17 +53,21 @@ export function TimelineCanvas({
   hoveredId,
   onHoverId,
 }: TimelineCanvasProps) {
-  const { project, selectedId, selectItem, updateItem } = useGanttStore();
+  const { project, selectedId, selectItem, updateItem, addDependency } = useGanttStore();
   const { settings } = project;
   const theme = THEME_TOKENS[settings.theme];
   const isDark = settings.theme === 'dark';
 
   const headerScrollRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<DragSession | null>(null);
   const dragRef = useRef<DragSession | null>(null);
   dragRef.current = drag;
 
-  // Keep sticky header horizontally synced with body scroll
+  const [linkSession, setLinkSession] = useState<LinkSession | null>(null);
+  const linkRef = useRef<LinkSession | null>(null);
+  linkRef.current = linkSession;
+
   const handleBodyScroll = () => {
     if (scrollRef.current && headerScrollRef.current) {
       headerScrollRef.current.scrollLeft = scrollRef.current.scrollLeft;
@@ -55,6 +75,7 @@ export function TimelineCanvas({
     onScroll();
   };
 
+  // Dragging bars / resizing / moving milestones
   useEffect(() => {
     if (!drag) return;
 
@@ -122,6 +143,59 @@ export function TimelineCanvas({
     };
   }, [drag !== null, layout.dayWidth, updateItem]);
 
+  // Interactive drag-to-connect dependency linking
+  useEffect(() => {
+    if (!linkSession) return;
+
+    const toSvgCoords = (clientX: number, clientY: number) => {
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (!rect) return { x: 0, y: 0 };
+      return { x: clientX - rect.left, y: clientY - rect.top };
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const current = linkRef.current;
+      if (!current) return;
+      const pt = toSvgCoords(e.clientX, e.clientY);
+
+      // Find hovered row under pointer Y that is a valid non-cyclic target
+      let targetId: string | null = null;
+      const rowIdx = Math.floor(pt.y / layout.rowHeight);
+      const geom = layout.rowGeometries[rowIdx];
+      if (
+        geom &&
+        geom.row.item.type !== 'group' &&
+        geom.row.id !== current.fromId &&
+        !wouldCreateCycle(project.items, current.fromId, geom.row.id)
+      ) {
+        targetId = geom.row.id;
+      }
+
+      setLinkSession({
+        ...current,
+        cursorX: pt.x,
+        cursorY: pt.y,
+        targetId,
+      });
+    };
+
+    const handlePointerUp = () => {
+      const current = linkRef.current;
+      if (current?.targetId) {
+        addDependency(current.fromId, current.targetId);
+        selectItem(current.targetId);
+      }
+      setLinkSession(null);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, [linkSession !== null, layout.rowHeight, layout.rowGeometries, project.items, addDependency, selectItem]);
+
   const startDrag = (
     e: React.PointerEvent,
     geom: RowGeometry,
@@ -156,6 +230,65 @@ export function TimelineCanvas({
       pointerY: e.clientY,
     });
   };
+
+  const startLink = (e: React.PointerEvent, geom: RowGeometry) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const anchor = getEdgeAnchors(geom);
+    if (!anchor) return;
+    setLinkSession({
+      fromId: geom.row.id,
+      startX: anchor.rightX + 2,
+      startY: anchor.y,
+      cursorX: anchor.rightX + 2,
+      cursorY: anchor.y,
+      targetId: null,
+    });
+  };
+
+  // Recompute dependency edges dynamically while a bar/milestone is being dragged
+  const liveEdges = useMemo<DependencyEdge[]>(() => {
+    if (!settings.showDependencies) return [];
+    if (!drag || drag.deltaDays === 0) return layout.dependencyEdges;
+
+    const geomById = new Map<string, RowGeometry>();
+    for (const g of layout.rowGeometries) geomById.set(g.row.id, g);
+
+    const getDeltaFor = (id: string): { offsetX: number; widthDelta: number } => {
+      if (drag.itemId !== id) return { offsetX: 0, widthDelta: 0 };
+      const px = drag.deltaDays * layout.dayWidth;
+      if (drag.mode === 'move-task' || drag.mode === 'move-milestone') {
+        return { offsetX: px, widthDelta: 0 };
+      }
+      if (drag.mode === 'resize-start') {
+        return { offsetX: px, widthDelta: -px };
+      }
+      return { offsetX: 0, widthDelta: px };
+    };
+
+    const result: DependencyEdge[] = [];
+    for (const edge of layout.dependencyEdges) {
+      if (edge.fromId !== drag.itemId && edge.toId !== drag.itemId) {
+        result.push(edge);
+        continue;
+      }
+      const fromGeom = geomById.get(edge.fromId);
+      const toGeom = geomById.get(edge.toId);
+      if (!fromGeom || !toGeom) continue;
+      const fd = getDeltaFor(edge.fromId);
+      const td = getDeltaFor(edge.toId);
+      const recomputed = computeDependencyEdge(
+        fromGeom,
+        toGeom,
+        fd.offsetX,
+        fd.widthDelta,
+        td.offsetX,
+        td.widthDelta,
+      );
+      if (recomputed) result.push(recomputed);
+    }
+    return result;
+  }, [settings.showDependencies, drag, layout.dependencyEdges, layout.rowGeometries, layout.dayWidth]);
 
   // Compute live preview tooltip text when dragging
   let dragTooltip: string | null = null;
@@ -334,6 +467,7 @@ export function TimelineCanvas({
         className="flex-1 overflow-auto relative"
       >
         <svg
+          ref={svgRef}
           width={layout.timelineWidth}
           height={layout.bodyHeight}
           className="block"
@@ -366,9 +500,11 @@ export function TimelineCanvas({
           {layout.rowGeometries.map((geom) => {
             const isSelected = selectedId === geom.row.id;
             const isHovered = hoveredId === geom.row.id;
+            const isLinkTarget = linkSession?.targetId === geom.row.id;
             const isGroup = geom.row.item.type === 'group';
             let fill = 'transparent';
-            if (isSelected) fill = theme.rowSelectedBg;
+            if (isLinkTarget) fill = isDark ? 'rgba(99, 102, 241, 0.22)' : 'rgba(99, 102, 241, 0.12)';
+            else if (isSelected) fill = theme.rowSelectedBg;
             else if (isHovered) fill = theme.rowHoverBg;
             else if (isGroup) fill = theme.rowAltBg;
 
@@ -429,6 +565,38 @@ export function TimelineCanvas({
             />
           ))}
 
+          {/* Dependency connector arrows (behind bars, highlighted when connected item is active) */}
+          {liveEdges.length > 0 && (
+            <g className="pointer-events-none">
+              {liveEdges.map((edge) => {
+                const isActive =
+                  selectedId === edge.fromId ||
+                  selectedId === edge.toId ||
+                  hoveredId === edge.fromId ||
+                  hoveredId === edge.toId;
+                const stroke = isActive ? theme.dependencyLineActive : theme.dependencyLine;
+                return (
+                  <g key={edge.id}>
+                    <path
+                      d={edge.path}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={isActive ? 1.85 : 1.35}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity={isActive ? 1 : 0.85}
+                    />
+                    <path
+                      d={edge.arrowPath}
+                      fill={stroke}
+                      opacity={isActive ? 1 : 0.92}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          )}
+
           {/* Bars, Summaries & Milestones */}
           {layout.rowGeometries.map((geom) => {
             const swatch = getSwatch(
@@ -437,7 +605,9 @@ export function TimelineCanvas({
               settings.theme,
             );
             const isSelected = selectedId === geom.row.id;
+            const isHovered = hoveredId === geom.row.id;
             const isDraggingThis = drag?.itemId === geom.row.id;
+            const showConnectorDot = (isHovered || isSelected) && !drag && !linkSession;
 
             if (geom.kind === 'summary') {
               const bx = geom.barX;
@@ -505,7 +675,7 @@ export function TimelineCanvas({
               const progressPct = Math.max(0, Math.min(100, geom.row.computedProgress ?? 0));
               const progressW = settings.showProgress ? (bw * progressPct) / 100 : 0;
               const labelInside = geom.labelPlacement === 'inside' && bw >= 70;
-              const labelX = labelInside ? bx + 10 : bx + bw + 9;
+              const labelX = labelInside ? bx + 10 : bx + bw + 12;
 
               return (
                 <g
@@ -586,12 +756,28 @@ export function TimelineCanvas({
                   <rect
                     x={bx + bw - 6}
                     y={geom.barY}
-                    width={9}
+                    width={8}
                     height={geom.barHeight}
                     fill="transparent"
                     className="cursor-ew-resize"
                     onPointerDown={(e) => startDrag(e, geom, 'resize-end')}
                   />
+
+                  {/* Right-edge dependency connector handle (visible on hover/selection) */}
+                  {showConnectorDot && (
+                    <circle
+                      cx={bx + bw + 5}
+                      cy={geom.centerY}
+                      r={4.5}
+                      fill={theme.cardBg}
+                      stroke={theme.dependencyLineActive}
+                      strokeWidth={1.75}
+                      className="cursor-crosshair"
+                      onPointerDown={(e) => startLink(e, geom)}
+                    >
+                      <title>Drag to another task or milestone to link dependency</title>
+                    </circle>
+                  )}
 
                   {/* Smart Label */}
                   {labelInside ? (
@@ -608,7 +794,7 @@ export function TimelineCanvas({
                       </text>
                       {geom.secondaryLabel && (
                         <text
-                          x={bx + bw + 9}
+                          x={bx + bw + 12}
                           y={geom.centerY + 3.5}
                           fill={theme.textMuted}
                           fontSize={11}
@@ -649,39 +835,58 @@ export function TimelineCanvas({
                   key={`item-${geom.row.id}`}
                   onMouseEnter={() => onHoverId(geom.row.id)}
                   onMouseLeave={() => onHoverId(null)}
-                  onPointerDown={(e) => startDrag(e, geom, 'move-milestone')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    selectItem(geom.row.id);
-                  }}
-                  className={isDraggingThis ? 'cursor-grabbing' : 'cursor-grab'}
                 >
-                  {isSelected && (
+                  <g
+                    onPointerDown={(e) => startDrag(e, geom, 'move-milestone')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      selectItem(geom.row.id);
+                    }}
+                    className={isDraggingThis ? 'cursor-grabbing' : 'cursor-grab'}
+                  >
+                    {isSelected && (
+                      <rect
+                        x={cx - (s + 6) / 2}
+                        y={cy - (s + 6) / 2}
+                        width={s + 6}
+                        height={s + 6}
+                        rx={3.5}
+                        fill="none"
+                        stroke={isDark ? '#818CF8' : '#4F46E5'}
+                        strokeWidth={1.75}
+                        transform={`rotate(45 ${cx} ${cy})`}
+                      />
+                    )}
                     <rect
-                      x={cx - (s + 6) / 2}
-                      y={cy - (s + 6) / 2}
-                      width={s + 6}
-                      height={s + 6}
-                      rx={3.5}
-                      fill="none"
-                      stroke={isDark ? '#818CF8' : '#4F46E5'}
-                      strokeWidth={1.75}
+                      x={cx - s / 2}
+                      y={cy - s / 2}
+                      width={s}
+                      height={s}
+                      rx={2.5}
+                      fill={swatch.bar}
+                      stroke={theme.milestoneHalo}
+                      strokeWidth={2}
                       transform={`rotate(45 ${cx} ${cy})`}
                     />
+                  </g>
+
+                  {showConnectorDot && (
+                    <circle
+                      cx={cx + s * 0.72 + 5}
+                      cy={cy}
+                      r={4}
+                      fill={theme.cardBg}
+                      stroke={theme.dependencyLineActive}
+                      strokeWidth={1.75}
+                      className="cursor-crosshair"
+                      onPointerDown={(e) => startLink(e, geom)}
+                    >
+                      <title>Drag to another task or milestone to link dependency</title>
+                    </circle>
                   )}
-                  <rect
-                    x={cx - s / 2}
-                    y={cy - s / 2}
-                    width={s}
-                    height={s}
-                    rx={2.5}
-                    fill={swatch.bar}
-                    stroke={theme.milestoneHalo}
-                    strokeWidth={2}
-                    transform={`rotate(45 ${cx} ${cy})`}
-                  />
+
                   <text
-                    x={cx + s * 0.85 + 6}
+                    x={cx + s * 0.85 + 9}
                     y={cy + 4}
                     fill={theme.textPrimary}
                     fontSize={11.5}
@@ -698,6 +903,27 @@ export function TimelineCanvas({
 
             return null;
           })}
+
+          {/* Live dashed preview line while connecting two items */}
+          {linkSession && (
+            <g className="pointer-events-none">
+              <line
+                x1={linkSession.startX}
+                y1={linkSession.startY}
+                x2={linkSession.cursorX}
+                y2={linkSession.cursorY}
+                stroke={theme.dependencyLineActive}
+                strokeWidth={2}
+                strokeDasharray="4 3"
+              />
+              <circle
+                cx={linkSession.cursorX}
+                cy={linkSession.cursorY}
+                r={4}
+                fill={theme.dependencyLineActive}
+              />
+            </g>
+          )}
 
           {/* Today vertical indicator */}
           {layout.todayX !== null && (

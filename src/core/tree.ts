@@ -7,10 +7,10 @@ import {
   todayIso,
 } from './dates';
 import type {
-  ColorToken,
   FlatRow,
   GanttItem,
   GroupItem,
+  ItemColor,
   MilestoneItem,
   TaskItem,
   ZoomLevel,
@@ -28,6 +28,32 @@ export function getChildren(item: GanttItem): GanttItem[] {
   if (item.type === 'group') return item.children;
   if (item.type === 'task') return item.children ?? [];
   return [];
+}
+
+export function collectAllIds(items: GanttItem[]): Set<string> {
+  const ids = new Set<string>();
+  function walk(list: GanttItem[]) {
+    for (const item of list) {
+      ids.add(item.id);
+      const children = getChildren(item);
+      if (children.length > 0) walk(children);
+    }
+  }
+  walk(items);
+  return ids;
+}
+
+export function collectItemMap(items: GanttItem[]): Map<string, GanttItem> {
+  const map = new Map<string, GanttItem>();
+  function walk(list: GanttItem[]) {
+    for (const item of list) {
+      map.set(item.id, item);
+      const children = getChildren(item);
+      if (children.length > 0) walk(children);
+    }
+  }
+  walk(items);
+  return map;
 }
 
 interface RollupStats {
@@ -80,7 +106,7 @@ function computeRollup(items: GanttItem[]): RollupStats {
 
 export function flattenVisibleRows(
   items: GanttItem[],
-  defaultColor: ColorToken = 'indigo',
+  defaultColor: ItemColor = 'indigo',
 ): FlatRow[] {
   const rows: FlatRow[] = [];
 
@@ -88,11 +114,11 @@ export function flattenVisibleRows(
     list: GanttItem[],
     depth: number,
     parentId: string | null,
-    inheritedColor: ColorToken,
+    inheritedColor: ItemColor,
   ) {
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
-      const resolvedColor: ColorToken = item.color ?? inheritedColor;
+      const resolvedColor: ItemColor = item.color ?? inheritedColor;
       const children = getChildren(item);
       const hasChildren = children.length > 0;
       const isCollapsed = Boolean(item.type !== 'milestone' && item.collapsed);
@@ -199,32 +225,189 @@ export function updateItemById(
   return changed ? next : items;
 }
 
-export function deleteItemById(items: GanttItem[], id: string): GanttItem[] {
+function stripDeletedDependencies(items: GanttItem[], removedIds: Set<string>): GanttItem[] {
+  if (removedIds.size === 0) return items;
   let changed = false;
-  const next: GanttItem[] = [];
-  for (const item of items) {
-    if (item.id === id) {
-      changed = true;
-      continue;
-    }
+
+  const next = items.map((item): GanttItem => {
     if (item.type === 'group') {
-      const updatedChildren = deleteItemById(item.children, id);
-      if (updatedChildren !== item.children) {
+      const children = stripDeletedDependencies(item.children, removedIds);
+      if (children !== item.children) {
         changed = true;
-        next.push({ ...item, children: updatedChildren });
-        continue;
+        return { ...item, children };
       }
-    } else if (item.type === 'task' && item.children && item.children.length > 0) {
-      const updatedChildren = deleteItemById(item.children, id);
-      if (updatedChildren !== item.children) {
-        changed = true;
-        next.push({ ...item, children: updatedChildren });
-        continue;
-      }
+      return item;
     }
-    next.push(item);
-  }
+
+    const origDeps = item.dependsOn;
+    const filteredDeps =
+      origDeps && origDeps.some((d) => removedIds.has(d))
+        ? origDeps.filter((d) => !removedIds.has(d))
+        : origDeps;
+    const depsChanged = filteredDeps !== origDeps;
+
+    if (item.type === 'task') {
+      const children =
+        item.children && item.children.length > 0
+          ? stripDeletedDependencies(item.children, removedIds)
+          : item.children;
+      if (depsChanged || children !== item.children) {
+        changed = true;
+        return {
+          ...item,
+          dependsOn: filteredDeps && filteredDeps.length > 0 ? filteredDeps : undefined,
+          children,
+        };
+      }
+      return item;
+    }
+
+    if (depsChanged) {
+      changed = true;
+      return {
+        ...item,
+        dependsOn: filteredDeps && filteredDeps.length > 0 ? filteredDeps : undefined,
+      };
+    }
+    return item;
+  });
+
   return changed ? next : items;
+}
+
+export function deleteItemById(items: GanttItem[], id: string): GanttItem[] {
+  const target = findItemById(items, id);
+  if (!target) return items;
+  const removedIds = collectAllIds([target]);
+
+  function removeNode(list: GanttItem[]): GanttItem[] {
+    let changed = false;
+    const out: GanttItem[] = [];
+    for (const item of list) {
+      if (item.id === id) {
+        changed = true;
+        continue;
+      }
+      if (item.type === 'group') {
+        const updatedChildren = removeNode(item.children);
+        if (updatedChildren !== item.children) {
+          changed = true;
+          out.push({ ...item, children: updatedChildren });
+          continue;
+        }
+      } else if (item.type === 'task' && item.children && item.children.length > 0) {
+        const updatedChildren = removeNode(item.children);
+        if (updatedChildren !== item.children) {
+          changed = true;
+          out.push({ ...item, children: updatedChildren });
+          continue;
+        }
+      }
+      out.push(item);
+    }
+    return changed ? out : list;
+  }
+
+  const withoutNode = removeNode(items);
+  return stripDeletedDependencies(withoutNode, removedIds);
+}
+
+/**
+ * Returns true if adding `fromId -> toId` (i.e. `toId` depends on `fromId`)
+ * would introduce a dependency cycle or self-dependency.
+ */
+export function wouldCreateCycle(
+  items: GanttItem[],
+  fromId: string,
+  toId: string,
+): boolean {
+  if (fromId === toId) return true;
+  const map = collectItemMap(items);
+  // Check if `toId` is already an ancestor (transitive dependency) of `fromId`
+  const visited = new Set<string>();
+  const stack: string[] = [fromId];
+  while (stack.length > 0) {
+    const currId = stack.pop()!;
+    if (visited.has(currId)) continue;
+    visited.add(currId);
+    const node = map.get(currId);
+    if (!node || node.type === 'group' || !node.dependsOn) continue;
+    for (const depId of node.dependsOn) {
+      if (depId === toId) return true;
+      if (!visited.has(depId)) stack.push(depId);
+    }
+  }
+  return false;
+}
+
+export function addDependencyLink(
+  items: GanttItem[],
+  fromId: string,
+  toId: string,
+): GanttItem[] {
+  const fromItem = findItemById(items, fromId);
+  const toItem = findItemById(items, toId);
+  if (!fromItem || !toItem || fromItem.type === 'group' || toItem.type === 'group') {
+    return items;
+  }
+  if (wouldCreateCycle(items, fromId, toId)) {
+    return items;
+  }
+  if (toItem.dependsOn?.includes(fromId)) {
+    return items;
+  }
+  return updateItemById(items, toId, (item) => {
+    if (item.type === 'group') return item;
+    return {
+      ...item,
+      dependsOn: [...(item.dependsOn ?? []), fromId],
+    };
+  });
+}
+
+export function removeDependencyLink(
+  items: GanttItem[],
+  fromId: string,
+  toId: string,
+): GanttItem[] {
+  return updateItemById(items, toId, (item) => {
+    if (item.type === 'group' || !item.dependsOn) return item;
+    const filtered = item.dependsOn.filter((id) => id !== fromId);
+    return {
+      ...item,
+      dependsOn: filtered.length > 0 ? filtered : undefined,
+    };
+  });
+}
+
+export function getDependencyCandidates(
+  items: GanttItem[],
+  targetId: string,
+): { id: string; name: string; type: 'task' | 'milestone' }[] {
+  const target = findItemById(items, targetId);
+  const existing = new Set(
+    target && target.type !== 'group' ? (target.dependsOn ?? []) : [],
+  );
+  const candidates: { id: string; name: string; type: 'task' | 'milestone' }[] = [];
+
+  function walk(list: GanttItem[]) {
+    for (const item of list) {
+      if (item.type !== 'group') {
+        if (
+          item.id !== targetId &&
+          !existing.has(item.id) &&
+          !wouldCreateCycle(items, item.id, targetId)
+        ) {
+          candidates.push({ id: item.id, name: item.name, type: item.type });
+        }
+      }
+      const children = getChildren(item);
+      if (children.length > 0) walk(children);
+    }
+  }
+
+  walk(items);
+  return candidates;
 }
 
 export function addChildItem(
@@ -285,10 +468,6 @@ export function moveItemVertical(
   return changed ? next : items;
 }
 
-/**
- * Indent an item so it becomes the last child of its immediately preceding sibling
- * (if that sibling is a group or task).
- */
 export function indentItem(items: GanttItem[], id: string): GanttItem[] {
   const idx = items.findIndex((it) => it.id === id);
   if (idx > 0) {
@@ -326,9 +505,6 @@ export function indentItem(items: GanttItem[], id: string): GanttItem[] {
   return changed ? next : items;
 }
 
-/**
- * Outdent an item so it moves up one level, placed immediately after its current parent.
- */
 export function outdentItem(items: GanttItem[], id: string): GanttItem[] {
   for (let i = 0; i < items.length; i++) {
     const parent = items[i];
@@ -384,6 +560,7 @@ export function duplicateItemById(items: GanttItem[], id: string): {
         ...node,
         id: nextId,
         name: `${node.name}${suffix}`,
+        dependsOn: undefined,
         children: node.children?.map((c) => cloneWithFreshIds(c, false)),
       };
     }
@@ -391,6 +568,7 @@ export function duplicateItemById(items: GanttItem[], id: string): {
       ...node,
       id: nextId,
       name: `${node.name}${suffix}`,
+      dependsOn: undefined,
     };
   }
 
@@ -437,7 +615,6 @@ export function getProjectDateBounds(
   const padBefore = zoom === 'day' ? 4 : zoom === 'week' ? 7 : zoom === 'month' ? 14 : 28;
   const padAfter = zoom === 'day' ? 10 : zoom === 'week' ? 21 : zoom === 'month' ? 35 : 60;
 
-  // Ensure a pleasant minimum span so empty or single-milestone charts look spacious
   const minSpan = zoom === 'day' ? 24 : zoom === 'week' ? 56 : zoom === 'month' ? 150 : 270;
 
   const startDay = rawStart - padBefore;
@@ -468,7 +645,7 @@ export function createDefaultMilestone(referenceIso?: string): MilestoneItem {
   };
 }
 
-export function createDefaultGroup(color: ColorToken = 'indigo'): GroupItem {
+export function createDefaultGroup(color: ItemColor = 'indigo'): GroupItem {
   return {
     id: createItemId('grp'),
     type: 'group',
@@ -479,9 +656,9 @@ export function createDefaultGroup(color: ColorToken = 'indigo'): GroupItem {
   };
 }
 
-export function collectUsedColors(rows: FlatRow[]): ColorToken[] {
-  const seen = new Set<ColorToken>();
-  const result: ColorToken[] = [];
+export function collectUsedColors(rows: FlatRow[]): ItemColor[] {
+  const seen = new Set<string>();
+  const result: ItemColor[] = [];
   for (const row of rows) {
     if (!seen.has(row.resolvedColor)) {
       seen.add(row.resolvedColor);

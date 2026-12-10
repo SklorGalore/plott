@@ -1,4 +1,11 @@
-import type { ColorToken, PaletteId, ThemeMode } from './types';
+import {
+  isColorToken,
+  normalizeHexColor,
+  type ColorToken,
+  type ItemColor,
+  type PaletteId,
+  type ThemeMode,
+} from './types';
 
 export interface ColorSwatch {
   label: string;
@@ -39,6 +46,8 @@ export interface ThemeTokens {
   todayBadgeBg: string;
   todayBadgeText: string;
   milestoneHalo: string;
+  dependencyLine: string;
+  dependencyLineActive: string;
 }
 
 export const THEME_TOKENS: Record<ThemeMode, ThemeTokens> = {
@@ -63,6 +72,8 @@ export const THEME_TOKENS: Record<ThemeMode, ThemeTokens> = {
     todayBadgeBg: '#FFE4E6',
     todayBadgeText: '#BE123C',
     milestoneHalo: '#FFFFFF',
+    dependencyLine: '#94A3B8',
+    dependencyLineActive: '#4F46E5',
   },
   dark: {
     mode: 'dark',
@@ -85,6 +96,8 @@ export const THEME_TOKENS: Record<ThemeMode, ThemeTokens> = {
     todayBadgeBg: '#4C1D2A',
     todayBadgeText: '#FDA4AF',
     milestoneHalo: '#0F1218',
+    dependencyLine: '#526075',
+    dependencyLineActive: '#818CF8',
   },
 };
 
@@ -447,11 +460,103 @@ export const PALETTES: Record<PaletteId, PaletteDefinition> = {
   },
 };
 
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return [r, g, b];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  return (
+    '#' +
+    [clamp(r), clamp(g), clamp(b)]
+      .map((c) => c.toString(16).padStart(2, '0'))
+      .join('')
+      .toUpperCase()
+  );
+}
+
+function mixRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+  ratio: number,
+): [number, number, number] {
+  return [
+    a[0] + (b[0] - a[0]) * ratio,
+    a[1] + (b[1] - a[1]) * ratio,
+    a[2] + (b[2] - a[2]) * ratio,
+  ];
+}
+
+/**
+ * WCAG 2.1 relative luminance for automatic readable bar text contrast.
+ */
+export function getRelativeLuminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * Derive a complete, editorial-grade swatch from any arbitrary custom hex color.
+ */
+export function deriveSwatchFromHex(rawHex: string, mode: ThemeMode): ColorSwatch {
+  const normalized = normalizeHexColor(rawHex) ?? '#6366F1';
+  const rgb = hexToRgb(normalized);
+  const lum = getRelativeLuminance(normalized);
+
+  // Darken for progress/border; if color is already very dark, lighten slightly instead
+  const isVeryDark = lum < 0.05;
+  const progressRgb = isVeryDark
+    ? mixRgb(rgb, [255, 255, 255], 0.22)
+    : mixRgb(rgb, [0, 0, 0], 0.22);
+  const borderRgb = isVeryDark
+    ? mixRgb(rgb, [255, 255, 255], 0.16)
+    : mixRgb(rgb, [0, 0, 0], 0.18);
+  const summaryRgb = isVeryDark
+    ? mixRgb(rgb, [255, 255, 255], 0.18)
+    : mixRgb(rgb, [0, 0, 0], 0.14);
+
+  const softBgRgb =
+    mode === 'light'
+      ? mixRgb(rgb, [255, 255, 255], 0.88)
+      : mixRgb(rgb, [15, 18, 24], 0.78);
+  const softTextRgb =
+    mode === 'light'
+      ? mixRgb(rgb, [0, 0, 0], 0.32)
+      : mixRgb(rgb, [255, 255, 255], 0.72);
+
+  // Choose black or white text with better WCAG contrast ratio
+  const whiteContrast = (1.05) / (lum + 0.05);
+  const darkContrast = (lum + 0.05) / (0.05);
+  const textOnBar = darkContrast > whiteContrast && lum > 0.36 ? '#111827' : '#FFFFFF';
+
+  return {
+    label: normalized,
+    bar: normalized,
+    progress: rgbToHex(...progressRgb),
+    border: rgbToHex(...borderRgb),
+    textOnBar,
+    softBg: rgbToHex(...softBgRgb),
+    softText: rgbToHex(...softTextRgb),
+    summaryFill: rgbToHex(...summaryRgb),
+  };
+}
+
 export function getSwatch(
   paletteId: PaletteId,
-  color: ColorToken,
+  color: ItemColor,
   mode: ThemeMode,
 ): ColorSwatch {
+  if (!isColorToken(color)) {
+    return deriveSwatchFromHex(color, mode);
+  }
+
   const base = PALETTES[paletteId].colors[color];
   if (mode === 'light') return base;
   // In dark mode, lift dark monochrome bars slightly so they stand out cleanly against obsidian

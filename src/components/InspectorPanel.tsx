@@ -1,8 +1,19 @@
-import { Copy, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Copy, GitBranch, Plus, Trash2, X } from 'lucide-react';
 import { addDays, inclusiveDurationDays, isValidIsoDate, maxIso } from '@/core/dates';
 import { getSwatch, PALETTES, THEME_TOKENS } from '@/core/themes';
-import { createDefaultTask } from '@/core/tree';
-import { COLOR_TOKENS, type ColorToken, type GanttItem } from '@/core/types';
+import {
+  collectItemMap,
+  createDefaultTask,
+  getDependencyCandidates,
+} from '@/core/tree';
+import {
+  COLOR_TOKENS,
+  isHexColor,
+  normalizeHexColor,
+  type ColorToken,
+  type GanttItem,
+} from '@/core/types';
 import { useGanttStore } from '@/store/useGanttStore';
 
 export function InspectorPanel() {
@@ -12,9 +23,34 @@ export function InspectorPanel() {
     selectItem,
     updateItem,
     addItem,
+    addDependency,
+    removeDependency,
     duplicateItem,
     deleteItem,
   } = useGanttStore();
+
+  const [hexDraft, setHexDraft] = useState('#6366F1');
+
+  const resolvedSwatch = useMemo(() => {
+    if (!selectedItem) return null;
+    const color = selectedItem.color ?? 'indigo';
+    return getSwatch(project.settings.palette, color, project.settings.theme);
+  }, [selectedItem, project.settings.palette, project.settings.theme]);
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    if (selectedItem.color && isHexColor(selectedItem.color)) {
+      setHexDraft(normalizeHexColor(selectedItem.color) ?? '#6366F1');
+    } else if (resolvedSwatch) {
+      setHexDraft(resolvedSwatch.bar.toUpperCase());
+    }
+  }, [selectedItem?.id, selectedItem?.color, resolvedSwatch?.bar]);
+
+  const itemMap = useMemo(() => collectItemMap(project.items), [project.items]);
+  const depCandidates = useMemo(() => {
+    if (!selectedItem || selectedItem.type === 'group') return [];
+    return getDependencyCandidates(project.items, selectedItem.id);
+  }, [project.items, selectedItem]);
 
   if (!selectedItem) return null;
 
@@ -40,6 +76,7 @@ export function InspectorPanel() {
           color: item.color ?? 'rose',
           assignee: item.assignee,
           notes: item.notes,
+          dependsOn: item.dependsOn,
         };
       }
       if (item.type === 'milestone' && target === 'task') {
@@ -53,15 +90,27 @@ export function InspectorPanel() {
           color: item.color,
           assignee: item.assignee,
           notes: item.notes,
+          dependsOn: item.dependsOn,
         };
       }
       return item;
     });
   };
 
+  const applyCustomHex = (raw: string) => {
+    setHexDraft(raw);
+    const normalized = normalizeHexColor(raw);
+    if (normalized) {
+      updateItem(selectedItem.id, (it) => ({ ...it, color: normalized }));
+    }
+  };
+
+  const currentDeps =
+    selectedItem.type !== 'group' ? (selectedItem.dependsOn ?? []) : [];
+
   return (
     <aside
-      className="w-76 shrink-0 border-l flex flex-col overflow-hidden z-20"
+      className="w-80 shrink-0 border-l flex flex-col overflow-hidden z-20"
       style={{
         backgroundColor: theme.sidebarBg,
         borderColor: theme.divider,
@@ -235,7 +284,7 @@ export function InspectorPanel() {
             </div>
           )}
 
-        {/* Color Swatch Picker */}
+        {/* Color Swatch Picker + Custom Hex Color */}
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-[10.5px] font-semibold uppercase tracking-wider opacity-60">
@@ -281,7 +330,107 @@ export function InspectorPanel() {
               );
             })}
           </div>
+
+          {/* Custom Hex Color Picker */}
+          <div className="mt-2.5 flex items-center gap-2">
+            <label
+              className={`relative w-8 h-8 rounded-lg border overflow-hidden shrink-0 cursor-pointer ${
+                selectedItem.color && isHexColor(selectedItem.color)
+                  ? isDark
+                    ? 'border-white ring-1 ring-white/40'
+                    : 'border-zinc-900 ring-1 ring-zinc-900/20'
+                  : isDark
+                    ? 'border-[#252D3C]'
+                    : 'border-zinc-200'
+              }`}
+              title="Pick custom color"
+            >
+              <input
+                type="color"
+                aria-label="Custom color picker"
+                value={normalizeHexColor(hexDraft) ?? '#6366F1'}
+                onChange={(e) => applyCustomHex(e.target.value)}
+                className="absolute inset-0 w-12 h-12 -top-2 -left-2 cursor-pointer border-0 p-0"
+              />
+            </label>
+            <input
+              type="text"
+              aria-label="Custom hex color"
+              value={hexDraft}
+              onChange={(e) => applyCustomHex(e.target.value)}
+              placeholder="#6366F1"
+              maxLength={7}
+              className={`${inputCls} font-mono-code uppercase`}
+            />
+          </div>
         </div>
+
+        {/* Dependencies (Predecessors) */}
+        {selectedItem.type !== 'group' && (
+          <div className="pt-1 border-t border-current/10">
+            <div className="flex items-center gap-1.5 mb-2">
+              <GitBranch className="w-3.5 h-3.5 opacity-60" />
+              <label className="text-[10.5px] font-semibold uppercase tracking-wider opacity-60">
+                Depends On (Predecessors)
+              </label>
+            </div>
+
+            {currentDeps.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {currentDeps.map((depId) => {
+                  const pred = itemMap.get(depId);
+                  return (
+                    <span
+                      key={depId}
+                      className={`inline-flex items-center gap-1 max-w-full px-2 py-1 rounded-md text-[11px] font-medium border ${
+                        isDark
+                          ? 'bg-white/[0.05] border-[#252D3C] text-zinc-200'
+                          : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+                      }`}
+                    >
+                      <span className="truncate max-w-44">{pred?.name ?? depId}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeDependency(depId, selectedItem.id)}
+                        title="Remove dependency"
+                        className="opacity-60 hover:opacity-100 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <select
+              aria-label="Add dependency"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  addDependency(e.target.value, selectedItem.id);
+                }
+              }}
+              disabled={depCandidates.length === 0}
+              className={`${inputCls} cursor-pointer disabled:opacity-45`}
+            >
+              <option value="">
+                {depCandidates.length > 0
+                  ? '+ Add predecessor…'
+                  : 'No available predecessors'}
+              </option>
+              {depCandidates.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.type === 'milestone' ? '◆ ' : ''}
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-[10.5px] opacity-55 mt-1.5 leading-snug">
+              Tip: You can also drag from the connector dot on any bar&apos;s right edge onto another item.
+            </p>
+          </div>
+        )}
 
         {/* Assignee & Notes */}
         {selectedItem.type !== 'group' && (

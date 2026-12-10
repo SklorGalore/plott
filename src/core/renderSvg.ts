@@ -1,6 +1,6 @@
 import { formatShortDate } from './dates';
 import { computeChartLayout, estimateTextWidth, type LayoutOptions } from './layout';
-import { getSwatch, PALETTES, THEME_TOKENS } from './themes';
+import { getSwatch, THEME_TOKENS } from './themes';
 import { collectUsedColors } from './tree';
 import { DEFAULT_EXPORT_OPTIONS, type ExportOptions, type GanttProject } from './types';
 
@@ -31,7 +31,6 @@ export function renderStandaloneSvg(
   const layout = computeChartLayout(project, layoutOptions);
   const { settings } = project;
   const theme = THEME_TOKENS[settings.theme];
-  const palette = PALETTES[settings.palette];
 
   const pad = options.background === 'card' ? options.padding : 8;
   const sidebarW = options.sidebarWidth;
@@ -262,8 +261,21 @@ export function renderStandaloneSvg(
     }
   }
 
-  // Timeline bars, summaries, milestones
+  // Timeline dependency arrows, bars, summaries, milestones
   parts.push(`<g clip-path="url(#pg-timeline-clip)">`);
+
+  // Dependency connector arrows (rendered cleanly behind bars)
+  if (layout.dependencyEdges.length > 0) {
+    parts.push(`<g transform="translate(${timelineX} ${bodyY})" class="pg-dependencies">`);
+    for (const edge of layout.dependencyEdges) {
+      parts.push(
+        `<path d="${edge.path}" fill="none" stroke="${theme.dependencyLine}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/>`,
+      );
+      parts.push(`<path d="${edge.arrowPath}" fill="${theme.dependencyLine}" opacity="0.92"/>`);
+    }
+    parts.push(`</g>`);
+  }
+
   for (const geom of layout.rowGeometries) {
     const swatch = getSwatch(settings.palette, geom.row.resolvedColor, settings.theme);
 
@@ -375,9 +387,9 @@ export function renderStandaloneSvg(
   if (showLegend) {
     const legendY = chartY + chartBoxH + 24;
     let cursorX = chartX + 4;
-    for (const colorToken of usedColors) {
-      const swatch = getSwatch(settings.palette, colorToken, settings.theme);
-      const label = palette.colors[colorToken].label;
+    for (const colorVal of usedColors) {
+      const swatch = getSwatch(settings.palette, colorVal, settings.theme);
+      const label = swatch.label;
       parts.push(
         `<rect x="${cursorX}" y="${legendY - 9}" width="10" height="10" rx="3" fill="${swatch.bar}"/>`,
       );

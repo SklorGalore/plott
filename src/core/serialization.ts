@@ -29,6 +29,7 @@ function stripEmptyFields(item: GanttItem): Record<string, unknown> {
     if (item.color) out.color = item.color;
     if (item.assignee && item.assignee.trim()) out.assignee = item.assignee.trim();
     if (item.notes && item.notes.trim()) out.notes = item.notes.trim();
+    if (item.dependsOn && item.dependsOn.length > 0) out.dependsOn = [...item.dependsOn];
     if (item.collapsed) out.collapsed = true;
     if (item.children && item.children.length > 0) {
       out.children = item.children.map(stripEmptyFields);
@@ -45,6 +46,7 @@ function stripEmptyFields(item: GanttItem): Record<string, unknown> {
   if (item.color) out.color = item.color;
   if (item.assignee && item.assignee.trim()) out.assignee = item.assignee.trim();
   if (item.notes && item.notes.trim()) out.notes = item.notes.trim();
+  if (item.dependsOn && item.dependsOn.length > 0) out.dependsOn = [...item.dependsOn];
   return out;
 }
 
