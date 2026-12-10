@@ -3,7 +3,11 @@ import {
   buildFieldColorMapping,
   buildLegendEntries,
   collectMetadataFields,
+  compareSortValues,
   filterProjectItems,
+  SORT_COL_NAME,
+  SORT_COL_START,
+  sortProjectItems,
 } from '@/core/metadata';
 import { computeChartLayout } from '@/core/layout';
 import { PROJECT_TEMPLATES } from '@/core/templates';
@@ -75,5 +79,30 @@ describe('metadata columns, filtering & color-by-field', () => {
     expect(legend.entries.map((e) => e.label)).toEqual(
       expect.arrayContaining(['Approved', 'Pending ISO', 'Forced', 'Derate']),
     );
+  });
+
+  it('sorts metadata columns numerically with empty/dash values sinking to the bottom', () => {
+    expect(compareSortValues('1150 MW', '620 MW', 'desc')).toBeLessThan(0);
+    expect(compareSortValues('1150 MW', '620 MW', 'asc')).toBeGreaterThan(0);
+    expect(compareSortValues('—', '105 MW', 'asc')).toBeGreaterThan(0);
+    expect(compareSortValues('—', '105 MW', 'desc')).toBeGreaterThan(0);
+    expect(compareSortValues('500 kV', '138 kV', 'desc')).toBeLessThan(0);
+
+    const bigTpl = PROJECT_TEMPLATES.find((t) => t.id === 'grid-outages-40')!;
+    const project = bigTpl.create();
+
+    // Sort by MW descending -> inside Thermal Fleet, 1150 MW Nuclear unit comes first
+    const byMwDesc = sortProjectItems(project.items, { column: 'MW', direction: 'desc' });
+    const thermal = byMwDesc.find((g) => g.id === 'grp-thermal');
+    expect(thermal?.type === 'group' && thermal.children[0].meta?.MW).toBe('1150 MW');
+
+    // Sort by Name ascending -> groups and their children sort alphabetically
+    const byNameAsc = sortProjectItems(project.items, { column: SORT_COL_NAME, direction: 'asc' });
+    expect(byNameAsc[0].name).toBe('Central 345kV Loop & Substations');
+
+    // Sort by Start descending -> latest-starting task inside each group comes first
+    const byStartDesc = sortProjectItems(project.items, { column: SORT_COL_START, direction: 'desc' });
+    const north = byStartDesc.find((g) => g.id === 'grp-500kv');
+    expect(north?.type === 'group' && north.children[0].id).toBe('out-07');
   });
 });

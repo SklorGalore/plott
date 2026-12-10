@@ -1,41 +1,41 @@
-id,group,type,name,start,end,assignee,Ticket,Voltage,MW,Status,Zone,Recall,depends_on
-out-01,North 500kV Bulk Corridor,task,"Line 5001 Series Capacitor Bypass & Relay Test",2026-12-01,2026-12-07,EHV Crew 1,ISO-2601,500 kV,—,Approved,North,4h,
-out-02,North 500kV Bulk Corridor,task,"Redwood Sub 500kV Breaker 512 SF6 Overhaul",2026-12-09,2026-12-15,Substation Ops,ISO-2602,500 kV,—,Approved,North,8h,out-01
-out-03,North 500kV Bulk Corridor,task,"Autotransformer Bank AT-1 Bushing Replacement",2026-12-18,2026-12-28,Transformer Eng,ISO-2603,500 kV,—,Pending ISO,North,No recall,out-02
-out-04,North 500kV Bulk Corridor,task,"Line 5004 Shunt Reactor R2 Cooling Fan Retrofit",2026-12-23,2026-12-30,EHV Crew 2,ISO-2604,500 kV,—,Approved,North,4h,
-out-05,North 500kV Bulk Corridor,task,"North Tie 500kV Bus 1 Disconnect Switch Swap",2027-01-03,2027-01-10,Substation Ops,ISO-2605,500 kV,—,Planned,North,8h,out-03
-out-06,North 500kV Bulk Corridor,task,"Line 5002 OPGW Fiber Splice & Tower Hardware",2027-01-14,2027-01-23,Line Crew A,ISO-2606,500 kV,—,Pending ISO,North,24h,
-out-07,North 500kV Bulk Corridor,task,"Summit 500kV SVC Thyristor Valve Maintenance",2027-01-27,2027-02-05,FACTS Team,ISO-2607,500 kV,—,Planned,North,No recall,out-06
-out-08,North 500kV Bulk Corridor,task,"Line 5007 Insulator Wash & Corona Ring Repair",2027-02-11,2027-02-19,EHV Crew 1,ISO-2608,500 kV,—,Planned,North,4h,
-out-09,Central 345kV Loop & Substations,task,"Line 3401 Differential Protection Firmware Cutover",2026-12-03,2026-12-10,Relay Eng,ISO-2609,345 kV,—,Approved,Central,2h,
-out-10,Central 345kV Loop & Substations,task,"Metro East 345kV Ring Bus Breaker 308 Repair",2026-12-11,2026-12-16,Substation Ops,ISO-2610,345 kV,—,Forced,Central,No recall,
-out-11,Central 345kV Loop & Substations,task,"Line 3412 Dead-End Structure Reconductor",2026-12-19,2026-12-31,Line Crew B,ISO-2611,345 kV,—,Approved,Central,No recall,out-10
-out-12,Central 345kV Loop & Substations,task,"Prairie Sub 345/138kV Transformer T4 LTC Service",2026-12-29,2027-01-06,Transformer Eng,ISO-2612,345 kV,—,Pending ISO,Central,24h,
-out-13,Central 345kV Loop & Substations,task,"Line 3418 Phase Shifter PST-1 Oil Filtration",2027-01-09,2027-01-17,Transformer Eng,ISO-2613,345 kV,—,Approved,Central,8h,out-12
-out-14,Central 345kV Loop & Substations,task,"Central Hub 345kV Capacitor Bank C3 Switch Swap",2027-01-20,2027-01-25,Substation Ops,ISO-2614,345 kV,—,Planned,Central,4h,
-out-15,Central 345kV Loop & Substations,task,"Line 3425 Crossing Clearance & Survey",2027-01-30,2027-02-08,Line Crew B,ISO-2615,345 kV,—,Pending ISO,Central,8h,
-out-16,Central 345kV Loop & Substations,task,"Metro West 345kV Bus 2 Arresters & CT Testing",2027-02-14,2027-02-22,Relay Eng,ISO-2616,345 kV,—,Planned,Central,4h,out-15
-out-17,West & Coastal 230kV / 138kV Network,task,"Line 2304 Wood Pole to Steel Monopole Upgrade",2026-12-04,2026-12-17,Line Crew C,ISO-2617,230 kV,—,Approved,West,No recall,
-out-18,West & Coastal 230kV / 138kV Network,task,"Harbor Sub 230kV GIS Compartment Gas Top-Off",2026-12-13,2026-12-18,Coastal Ops,ISO-2618,230 kV,—,Approved,Coastal,4h,
-out-19,West & Coastal 230kV / 138kV Network,task,"Line 1382 Underground Cable Termination Inspection",2026-12-21,2026-12-26,Cable Crew,ISO-2619,138 kV,—,Pending ISO,Coastal,8h,
-out-20,West & Coastal 230kV / 138kV Network,task,"Canyon 230kV Bus Tie Breaker 214 Timing Test",2026-12-30,2027-01-04,Substation Ops,ISO-2620,230 kV,—,Approved,West,4h,out-17
-out-21,West & Coastal 230kV / 138kV Network,task,"Line 2311 Salt-Fog Insulator Silicone Coating",2027-01-07,2027-01-16,Coastal Ops,ISO-2621,230 kV,—,Planned,Coastal,8h,
-out-22,West & Coastal 230kV / 138kV Network,task,"Valley 138kV SCADA RTU & Telemetry Cutover",2027-01-19,2027-01-23,SCADA Team,ISO-2622,138 kV,—,Approved,West,2h,
-out-23,West & Coastal 230kV / 138kV Network,task,"Line 2319 Tap Substation Interconnection Tie-In",2027-02-01,2027-02-12,Line Crew C,ISO-2623,230 kV,—,Pending ISO,West,No recall,out-22
-out-24,West & Coastal 230kV / 138kV Network,task,"Bayview 138kV Transformer T1 Cooling Pump Swap",2027-02-17,2027-02-24,Coastal Ops,ISO-2624,138 kV,—,Planned,Coastal,8h,
-out-25,Thermal & Nuclear Generation Fleet,task,"Oakridge Unit 1 Forced Boiler Tube Leak Repair",2026-12-06,2026-12-12,Plant Ops North,ISO-2625,500 kV,620 MW,Forced,North,No recall,
-out-26,Thermal & Nuclear Generation Fleet,task,"Riverbend CCGT-2 Steam Turbine Minor Overhaul",2026-12-14,2026-12-31,Turbine Crew,ISO-2626,345 kV,540 MW,Approved,Central,No recall,out-25
-out-27,Thermal & Nuclear Generation Fleet,task,"Coastal Nuclear Unit 2 Condenser Cleaning Derate",2026-12-20,2026-12-25,Nuclear Ops,ISO-2627,500 kV,240 MW,Derate,Coastal,4h,
-out-28,Thermal & Nuclear Generation Fleet,task,"Mesa Peaker CT-4 Hot Gas Path Inspection",2026-12-27,2027-01-07,Plant Ops West,ISO-2628,230 kV,185 MW,Pending ISO,West,24h,
-out-29,Thermal & Nuclear Generation Fleet,task,"Southside CCGT-1 HRSG Valve & Burner Tuning",2027-01-05,2027-01-19,Turbine Crew,ISO-2629,345 kV,490 MW,Approved,South,No recall,out-26
-out-30,Thermal & Nuclear Generation Fleet,task,"Oakridge Unit 2 Feedwater Pump Derate",2027-01-16,2027-01-24,Plant Ops North,ISO-2630,500 kV,165 MW,Derate,North,8h,
-out-31,Thermal & Nuclear Generation Fleet,task,"Coastal Nuclear Unit 1 Refueling Outage (RFO-22)",2027-01-26,2027-02-21,Nuclear Ops,ISO-2631,500 kV,1150 MW,Approved,Coastal,No recall,
-out-32,Thermal & Nuclear Generation Fleet,task,"Delta Peaker CT-1 & CT-2 Dual-Fuel Testing",2027-02-09,2027-02-16,Plant Ops South,ISO-2632,138 kV,210 MW,Planned,South,4h,
-out-33,Renewables Hydro & BESS Fleet,task,"High Plains Wind Collector Feeder 3 Breaker Swap",2026-12-05,2026-12-11,Wind Ops,ISO-2633,230 kV,135 MW,Approved,North,4h,
-out-34,Renewables Hydro & BESS Fleet,task,"Sunridge Solar Block B Inverter Firmware Upgrade",2026-12-15,2026-12-21,Solar Ops,ISO-2634,138 kV,110 MW,Derate,South,2h,
-out-35,Renewables Hydro & BESS Fleet,task,"Cascade Pumped Hydro Unit 3 Wicket Gate Seal",2026-12-24,2027-01-08,Hydro Crew,ISO-2635,345 kV,310 MW,Approved,West,No recall,
-out-36,Renewables Hydro & BESS Fleet,task,"Mojave BESS-1 Thermal Management Coolant Flush",2027-01-02,2027-01-09,Storage Ops,ISO-2636,230 kV,200 MW,Pending ISO,South,4h,
-out-37,Renewables Hydro & BESS Fleet,task,"Ridgeway Wind Main GSU Transformer DGA & Bushings",2027-01-13,2027-01-22,Wind Ops,ISO-2637,345 kV,280 MW,Planned,North,24h,
-out-38,Renewables Hydro & BESS Fleet,task,"Desert Star Solar + BESS Substation Relay Test",2027-01-24,2027-01-31,Solar Ops,ISO-2638,230 kV,250 MW,Pending ISO,South,8h,out-36
-out-39,Renewables Hydro & BESS Fleet,task,"Cascade Pumped Hydro Unit 1 Runner Cavitation Weld",2027-02-03,2027-02-18,Hydro Crew,ISO-2639,345 kV,310 MW,Planned,West,No recall,out-35
-out-40,Renewables Hydro & BESS Fleet,task,"Bayshore BESS-2 Fire Suppression & Breaker Check",2027-02-15,2027-02-26,Storage Ops,ISO-2640,138 kV,150 MW,Planned,Coastal,4h,
+id,group,type,name,start,end,assignee,Ticket,Voltage,MW,Status,WorkType,Zone,Recall,depends_on
+out-01,North 500kV Bulk Corridor,task,"Line 5001 IR Hot-Spot Jumper Clamp Repair",2026-12-02,2026-12-03,EHV Crew 1,ISO-2601,500 kV,—,Approved,Condition Repair,North,4h,
+out-02,North 500kV Bulk Corridor,task,"Redwood Sub Breaker 512 SF6 Leak & Seal Repair",2026-12-10,2026-12-12,Substation Ops,ISO-2602,500 kV,—,Forced,Condition Repair,North,No recall,
+out-03,North 500kV Bulk Corridor,task,"Autotransformer Bank AT-1 Bushing Replacement",2026-12-17,2026-12-28,Transformer Eng,ISO-2603,500 kV,—,Pending ISO,Major Overhaul,North,No recall,out-02
+out-04,North 500kV Bulk Corridor,task,"Line 5004 Shunt Reactor R2 Cooling Fan Retrofit",2026-12-19,2026-12-22,EHV Crew 2,ISO-2604,500 kV,—,Approved,Small Project,North,4h,
+out-05,North 500kV Bulk Corridor,task,"North Tie 500kV Bus 1 Annual Relay Calibration",2027-01-12,2027-01-14,Relay Eng,ISO-2605,500 kV,—,Approved,Maintenance,North,2h,
+out-06,North 500kV Bulk Corridor,task,"Line 5002 OPGW Splice & Broken Damper Swap",2027-01-22,2027-01-25,Line Crew A,ISO-2606,500 kV,—,Pending ISO,Condition Repair,North,8h,
+out-07,North 500kV Bulk Corridor,task,"Summit 500kV SVC Thyristor Valve Maintenance",2027-02-02,2027-02-11,FACTS Team,ISO-2607,500 kV,—,Planned,Maintenance,North,No recall,out-06
+out-08,Central 345kV Loop & Substations,task,"Line 3401 Differential Relay Firmware Cutover",2026-12-04,2026-12-05,Relay Eng,ISO-2608,345 kV,—,Approved,Small Project,Central,2h,
+out-09,Central 345kV Loop & Substations,task,"Metro East Ring Bus Breaker 308 Trip Coil Swap",2026-12-11,2026-12-12,Substation Ops,ISO-2609,345 kV,—,Forced,Condition Repair,Central,No recall,
+out-10,Central 345kV Loop & Substations,task,"Line 3412 Dead-End Structure Reconductor",2026-12-18,2027-01-01,Line Crew B,ISO-2610,345 kV,—,Approved,Major Overhaul,Central,No recall,out-09
+out-11,Central 345kV Loop & Substations,task,"Central Hub Cap Bank C3 Blown Fuse Replacement",2026-12-21,2026-12-21,Substation Ops,ISO-2611,345 kV,—,Approved,Condition Repair,Central,2h,
+out-12,Central 345kV Loop & Substations,task,"Prairie Sub Transformer T4 LTC Contact Inspection",2026-12-23,2026-12-27,Transformer Eng,ISO-2612,345 kV,—,Pending ISO,Maintenance,Central,8h,
+out-13,Central 345kV Loop & Substations,task,"Line 3418 Phase Shifter PST-1 Oil Filtration",2027-01-14,2027-01-20,Transformer Eng,ISO-2613,345 kV,—,Approved,Maintenance,Central,8h,
+out-14,Central 345kV Loop & Substations,task,"Line 3425 Highway Crossing Pole Raise Project",2027-01-25,2027-02-03,Line Crew B,ISO-2614,345 kV,—,Pending ISO,Small Project,Central,No recall,
+out-15,Central 345kV Loop & Substations,task,"Metro West Bus 2 Arrester & CT Testing",2027-02-15,2027-02-18,Relay Eng,ISO-2615,345 kV,—,Planned,Maintenance,Central,4h,out-14
+out-16,West & Coastal 230kV / 138kV,task,"Line 2304 Wood Pole to Steel Monopole Upgrade",2026-12-06,2026-12-20,Line Crew C,ISO-2616,230 kV,—,Approved,Small Project,West,No recall,
+out-17,West & Coastal 230kV / 138kV,task,"Harbor Sub 230kV GIS Gas Pressure Sensor Fix",2026-12-15,2026-12-16,Coastal Ops,ISO-2617,230 kV,—,Approved,Condition Repair,Coastal,4h,
+out-18,West & Coastal 230kV / 138kV,task,"Line 1382 UG Cable Splice Vault Pump-Out & Check",2026-12-26,2026-12-28,Cable Crew,ISO-2618,138 kV,—,Pending ISO,Maintenance,Coastal,4h,
+out-19,West & Coastal 230kV / 138kV,task,"Line 2311 Salt-Fog Insulator Wash & Re-Coat",2027-01-17,2027-01-22,Coastal Ops,ISO-2619,230 kV,—,Planned,Maintenance,Coastal,8h,
+out-20,West & Coastal 230kV / 138kV,task,"Line 2319 Tap Substation Interconnection Tie-In",2027-01-28,2027-02-08,Line Crew C,ISO-2620,230 kV,—,Pending ISO,Small Project,West,No recall,
+out-21,West & Coastal 230kV / 138kV,task,"Bayview 138kV Transformer T1 Oil Pump Swap",2027-02-19,2027-02-21,Coastal Ops,ISO-2621,138 kV,—,Planned,Condition Repair,Coastal,4h,
+out-22,Thermal & Nuclear Generation Fleet,task,"Oakridge Unit 1 Forced Boiler Tube Leak Repair",2026-12-07,2026-12-13,Plant Ops North,ISO-2622,500 kV,620 MW,Forced,Forced,North,No recall,
+out-23,Thermal & Nuclear Generation Fleet,task,"Riverbend CCGT-2 Steam Turbine Minor Overhaul",2026-12-16,2027-01-01,Turbine Crew,ISO-2623,345 kV,540 MW,Approved,Major Overhaul,Central,No recall,out-22
+out-24,Thermal & Nuclear Generation Fleet,task,"Coastal Nuclear Unit 2 Condenser Cleaning Derate",2026-12-21,2026-12-24,Nuclear Ops,ISO-2624,500 kV,240 MW,Derate,Maintenance,Coastal,4h,
+out-25,Thermal & Nuclear Generation Fleet,task,"Mesa Peaker CT-4 Igniter & Flame Scanner Repair",2026-12-29,2026-12-31,Plant Ops West,ISO-2625,230 kV,185 MW,Pending ISO,Condition Repair,West,4h,
+out-26,Thermal & Nuclear Generation Fleet,task,"Southside CCGT-1 HRSG Valve & Burner Tuning",2027-01-13,2027-01-23,Turbine Crew,ISO-2626,345 kV,490 MW,Approved,Maintenance,South,No recall,out-23
+out-27,Thermal & Nuclear Generation Fleet,task,"Coastal Nuclear Unit 1 Refueling Outage (RFO-22)",2027-01-26,2027-02-21,Nuclear Ops,ISO-2627,500 kV,1150 MW,Approved,Major Overhaul,Coastal,No recall,
+out-28,Renewables Hydro & BESS Fleet,task,"High Plains Wind Feeder 3 Recloser Replacement",2026-12-08,2026-12-10,Wind Ops,ISO-2628,230 kV,135 MW,Approved,Condition Repair,North,4h,
+out-29,Renewables Hydro & BESS Fleet,task,"Sunridge Solar Block B Inverter Firmware Patch",2026-12-22,2026-12-24,Solar Ops,ISO-2629,138 kV,110 MW,Derate,Small Project,South,2h,
+out-30,Renewables Hydro & BESS Fleet,task,"Cascade Pumped Hydro Unit 3 Wicket Gate Seal",2026-12-25,2027-01-09,Hydro Crew,ISO-2630,345 kV,310 MW,Approved,Major Overhaul,West,No recall,
+out-31,Renewables Hydro & BESS Fleet,task,"Mojave BESS-1 Chiller & Coolant Loop Flush",2027-01-19,2027-01-22,Storage Ops,ISO-2631,230 kV,200 MW,Pending ISO,Maintenance,South,4h,
+out-32,Renewables Hydro & BESS Fleet,task,"Cascade Pumped Hydro Unit 1 Runner Cavitation Weld",2027-02-05,2027-02-17,Hydro Crew,ISO-2632,345 kV,310 MW,Planned,Major Overhaul,West,No recall,out-30
+out-33,Condition Repairs & Small Projects,task,"Line 1389 Danger-Tree Vegetation Clearance",2026-12-03,2026-12-04,Veg Crew,ISO-2633,138 kV,—,Approved,Condition Repair,West,2h,
+out-34,Condition Repairs & Small Projects,task,"Oakridge Sub Battery Bank B1 Cell Replacement",2026-12-13,2026-12-14,Substation Ops,ISO-2634,500 kV,—,Approved,Condition Repair,North,4h,
+out-35,Condition Repairs & Small Projects,task,"Line 2308 Broken Crossarm Brace Spot Repair",2026-12-20,2026-12-21,Line Crew C,ISO-2635,230 kV,—,Forced,Condition Repair,West,No recall,
+out-36,Condition Repairs & Small Projects,task,"Valley Sub SCADA RTU & Fiber Switch Upgrade",2027-01-04,2027-01-07,SCADA Team,ISO-2636,138 kV,—,Approved,Small Project,West,2h,
+out-37,Condition Repairs & Small Projects,task,"Delta Peaker CT-2 Fuel Nozzle Boroscope Check",2027-01-15,2027-01-16,Plant Ops South,ISO-2637,138 kV,105 MW,Derate,Maintenance,South,4h,
+out-38,Condition Repairs & Small Projects,task,"Metro East Sub Oil Containment Sump Pump Project",2027-01-27,2027-01-31,Civil Crew,ISO-2638,345 kV,—,Planned,Small Project,Central,8h,
+out-39,Condition Repairs & Small Projects,task,"Line 3407 Bird Diverter & Shield Wire Clip Repair",2027-02-09,2027-02-10,Line Crew A,ISO-2639,345 kV,—,Pending ISO,Condition Repair,Central,4h,
+out-40,Condition Repairs & Small Projects,task,"Bayshore BESS-2 Fire Panel Sensor & Breaker Check",2027-02-22,2027-02-25,Storage Ops,ISO-2640,138 kV,150 MW,Planned,Small Project,Coastal,4h,

@@ -16,6 +16,7 @@ function Workspace() {
   const {
     project,
     filter,
+    sort,
     selectedId,
     drawer,
     selectItem,
@@ -33,10 +34,11 @@ function Workspace() {
     () =>
       computeChartLayout(project, {
         filter,
+        sort,
         // Always fill the full right pane edge-to-edge plus comfortable future drag room
         minTimelineWidth: timelineViewportWidth + 240,
       }),
-    [project, filter, timelineViewportWidth],
+    [project, filter, sort, timelineViewportWidth],
   );
   const theme = THEME_TOKENS[project.settings.theme];
 

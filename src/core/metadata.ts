@@ -1,3 +1,4 @@
+import { parseIsoToEpochDay } from './dates';
 import { getSwatch } from './themes';
 import {
   COLOR_TOKENS,
@@ -7,9 +8,13 @@ import {
   type GanttItem,
   type GanttProject,
   type ItemColor,
+  type SortDirection,
+  type SortState,
 } from './types';
 
 export const ASSIGNEE_FIELD = 'Assignee';
+export const SORT_COL_NAME = '__name__';
+export const SORT_COL_START = '__start__';
 
 export interface MetadataFieldInfo {
   name: string;
@@ -338,6 +343,136 @@ export function filterProjectItems(
 
   const pruned = prune(items);
   return { items: pruned, totalLeafCount, matchedLeafCount };
+}
+
+function isEmptySortValue(val: string | undefined | null): boolean {
+  if (!val) return true;
+  const trimmed = val.trim();
+  return trimmed === '' || trimmed === '—' || trimmed === '-' || trimmed === '–';
+}
+
+function parseLeadingNumber(val: string): number | null {
+  const match = /^\s*([+-]?\d[\d,]*(?:\.\d+)?)\s*(?:[a-zA-Z%°/]*)\s*$/.exec(val);
+  if (!match) return null;
+  const n = Number(match[1].replace(/,/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Smart value comparator:
+ * - Empty / "—" values always sink to the bottom regardless of asc/desc direction
+ * - Unit-suffixed numbers (e.g. "1150 MW", "500 kV", "24h") sort numerically
+ * - Everything else uses natural case-insensitive localeCompare
+ */
+export function compareSortValues(
+  a: string | undefined,
+  b: string | undefined,
+  direction: SortDirection,
+): number {
+  const aEmpty = isEmptySortValue(a);
+  const bEmpty = isEmptySortValue(b);
+  if (aEmpty && bEmpty) return 0;
+  if (aEmpty) return 1;
+  if (bEmpty) return -1;
+
+  const mult = direction === 'asc' ? 1 : -1;
+  const aStr = a!.trim();
+  const bStr = b!.trim();
+
+  const aNum = parseLeadingNumber(aStr);
+  const bNum = parseLeadingNumber(bStr);
+  if (aNum !== null && bNum !== null && aNum !== bNum) {
+    return (aNum - bNum) * mult;
+  }
+
+  return aStr.localeCompare(bStr, undefined, { numeric: true, sensitivity: 'base' }) * mult;
+}
+
+function earliestEpochDay(item: GanttItem): number | null {
+  if (item.type === 'milestone') return parseIsoToEpochDay(item.date);
+  if (item.type === 'task') {
+    let min = parseIsoToEpochDay(item.start);
+    if (item.children) {
+      for (const c of item.children) {
+        const cd = earliestEpochDay(c);
+        if (cd !== null && (min === null || cd < min)) min = cd;
+      }
+    }
+    return min;
+  }
+  let min: number | null = null;
+  for (const c of item.children) {
+    const cd = earliestEpochDay(c);
+    if (cd !== null && (min === null || cd < min)) min = cd;
+  }
+  return min;
+}
+
+/**
+ * Hierarchy-preserving sort:
+ * - Sorts children within every group/parent task by the active column.
+ * - Sorts groups themselves when sorting by Name, Start, or when groups have values for that column.
+ */
+export function sortProjectItems(
+  items: GanttItem[],
+  sort?: SortState | null,
+): GanttItem[] {
+  if (!sort) return items;
+  const { column, direction } = sort;
+  const mult = direction === 'asc' ? 1 : -1;
+
+  function sortList(list: GanttItem[]): GanttItem[] {
+    // First recursively sort children
+    const withSortedChildren = list.map((item): GanttItem => {
+      if (item.type === 'group') {
+        return { ...item, children: sortList(item.children) };
+      }
+      if (item.type === 'task' && item.children && item.children.length > 0) {
+        return { ...item, children: sortList(item.children) };
+      }
+      return item;
+    });
+
+    // If every item in this level is a group and we're sorting by a custom metadata field
+    // that no group itself defines, keep groups in their original order so corridors stay stable.
+    const allGroups = withSortedChildren.every((it) => it.type === 'group');
+    if (
+      allGroups &&
+      column !== SORT_COL_NAME &&
+      column !== SORT_COL_START &&
+      !withSortedChildren.some((g) => !isEmptySortValue(getItemFieldValue(g, column)))
+    ) {
+      return withSortedChildren;
+    }
+
+    return [...withSortedChildren].sort((a, b) => {
+      if (column === SORT_COL_NAME) {
+        return compareSortValues(a.name, b.name, direction);
+      }
+      if (column === SORT_COL_START) {
+        const ad = earliestEpochDay(a);
+        const bd = earliestEpochDay(b);
+        if (ad === null && bd === null) return 0;
+        if (ad === null) return 1;
+        if (bd === null) return -1;
+        if (ad !== bd) return (ad - bd) * mult;
+        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      }
+      const cmp = compareSortValues(
+        getItemFieldValue(a, column),
+        getItemFieldValue(b, column),
+        direction,
+      );
+      if (cmp !== 0) return cmp;
+      // Stable tie-breaker by start date then name
+      const ad = earliestEpochDay(a);
+      const bd = earliestEpochDay(b);
+      if (ad !== null && bd !== null && ad !== bd) return ad - bd;
+      return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    });
+  }
+
+  return sortList(items);
 }
 
 export interface LegendEntry {

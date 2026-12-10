@@ -5,9 +5,21 @@ import {
   todayIso,
   type AxisTick,
 } from './dates';
-import { createColorResolver, createIconResolver, filterProjectItems } from './metadata';
+import {
+  createColorResolver,
+  createIconResolver,
+  filterProjectItems,
+  sortProjectItems,
+} from './metadata';
 import { flattenVisibleRows, getProjectDateBounds } from './tree';
-import type { Density, FilterState, FlatRow, GanttProject, ZoomLevel } from './types';
+import type {
+  Density,
+  FilterState,
+  FlatRow,
+  GanttProject,
+  SortState,
+  ZoomLevel,
+} from './types';
 
 export const DAY_WIDTH_BY_ZOOM: Record<ZoomLevel, number> = {
   day: 36,
@@ -97,6 +109,8 @@ export interface LayoutOptions {
   todayOverride?: string;
   /** Optional active filter state */
   filter?: FilterState;
+  /** Optional active column sort state */
+  sort?: SortState | null;
 }
 
 /**
@@ -294,9 +308,10 @@ export function computeChartLayout(
 ): ChartLayout {
   const { settings, items } = project;
   const filtered = filterProjectItems(items, options.filter);
+  const sortedItems = sortProjectItems(filtered.items, options.sort);
   const colorResolver = createColorResolver(project);
   const iconResolver = createIconResolver(project);
-  const rows = flattenVisibleRows(filtered.items, 'indigo', colorResolver, iconResolver);
+  const rows = flattenVisibleRows(sortedItems, 'indigo', colorResolver, iconResolver);
   const rawBounds = getProjectDateBounds(
     filtered.items.length > 0 ? filtered.items : items,
     settings.zoom,

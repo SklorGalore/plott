@@ -2,6 +2,7 @@ import { useState, type RefObject } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   ChevronDown,
   ChevronRight,
   Diamond,
@@ -14,7 +15,13 @@ import {
 import { CharmIcon } from '@/components/CharmIcon';
 import { formatShortDate } from '@/core/dates';
 import type { ChartLayout } from '@/core/layout';
-import { getFieldValueIcon, getItemFieldValue, hasActiveFilter } from '@/core/metadata';
+import {
+  getFieldValueIcon,
+  getItemFieldValue,
+  hasActiveFilter,
+  SORT_COL_NAME,
+  SORT_COL_START,
+} from '@/core/metadata';
 import { getSwatch, THEME_TOKENS } from '@/core/themes';
 import {
   createDefaultGroup,
@@ -44,6 +51,7 @@ export function TaskSidebar({
   const {
     project,
     filter,
+    sort,
     selectedId,
     selectItem,
     toggleCollapse,
@@ -54,6 +62,7 @@ export function TaskSidebar({
     indent,
     outdent,
     clearFilters,
+    cycleSortColumn,
   } = useGanttStore();
 
   const { settings } = project;
@@ -61,6 +70,21 @@ export function TaskSidebar({
   const isDark = settings.theme === 'dark';
   const visibleColumns = settings.visibleColumns ?? [];
   const isFiltered = hasActiveFilter(filter);
+  const isReorderLocked = isFiltered || sort !== null;
+
+  const renderSortIcon = (colKey: string) => {
+    const active = sort?.column === colKey;
+    if (active) {
+      return sort.direction === 'asc' ? (
+        <ArrowUp className="w-3 h-3 shrink-0" style={{ color: theme.dependencyLineActive }} />
+      ) : (
+        <ArrowDown className="w-3 h-3 shrink-0" style={{ color: theme.dependencyLineActive }} />
+      );
+    }
+    return (
+      <ArrowUpDown className="w-2.5 h-2.5 shrink-0 opacity-0 group-hover/hdr:opacity-60 transition-opacity" />
+    );
+  };
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState('');
@@ -112,7 +136,7 @@ export function TaskSidebar({
         borderColor: theme.divider,
       }}
     >
-      {/* Sticky Header aligned with Timeline Header */}
+      {/* Sticky Header aligned with Timeline Header (clickable to sort) */}
       <div
         className="shrink-0 flex items-end border-b"
         style={{
@@ -121,45 +145,81 @@ export function TaskSidebar({
           borderColor: theme.divider,
         }}
       >
-        <div className="flex-1 min-w-0 px-3.5 pb-2.5 flex items-center justify-between gap-2">
-          <span
-            className="text-[10.5px] font-semibold uppercase tracking-wider truncate"
-            style={{ color: theme.textMuted }}
+        <div className="flex-1 min-w-0 px-3 pb-2 flex items-center justify-between gap-1.5">
+          <button
+            type="button"
+            onClick={() => cycleSortColumn(SORT_COL_NAME)}
+            title="Sort by name"
+            className="group/hdr inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider truncate cursor-pointer hover:opacity-100"
+            style={{
+              color:
+                sort?.column === SORT_COL_NAME ? theme.dependencyLineActive : theme.textMuted,
+            }}
           >
-            Workstream / Task
-          </span>
+            <span className="truncate">Workstream / Task</span>
+            {renderSortIcon(SORT_COL_NAME)}
+          </button>
+
           {visibleColumns.length === 0 && (
-            <span className="text-[10.5px] tabular-nums shrink-0" style={{ color: theme.textMuted }}>
-              {layout.rows.length} {layout.rows.length === 1 ? 'row' : 'rows'}
-            </span>
+            <button
+              type="button"
+              onClick={() => cycleSortColumn(SORT_COL_START)}
+              title="Sort by start date"
+              className="group/hdr inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider shrink-0 cursor-pointer"
+              style={{
+                color:
+                  sort?.column === SORT_COL_START
+                    ? theme.dependencyLineActive
+                    : theme.textMuted,
+              }}
+            >
+              {renderSortIcon(SORT_COL_START)}
+              <span>Start</span>
+            </button>
           )}
         </div>
 
-        {/* Dynamic metadata column headers */}
-        {visibleColumns.map((col) => (
-          <div
-            key={col}
-            className="w-21 shrink-0 px-2 pb-2.5 border-l truncate text-[10px] font-semibold uppercase tracking-wider"
-            style={{
-              borderColor: theme.gridLine,
-              color: settings.colorByField === col ? theme.dependencyLineActive : theme.textMuted,
-            }}
-            title={col}
-          >
-            {col}
-          </div>
-        ))}
+        {/* Dynamic metadata column headers (clickable to sort) */}
+        {visibleColumns.map((col) => {
+          const isSorted = sort?.column === col;
+          return (
+            <button
+              key={col}
+              type="button"
+              onClick={() => cycleSortColumn(col)}
+              className="group/hdr w-21 shrink-0 px-2 pb-2 border-l flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider cursor-pointer text-left"
+              style={{
+                borderColor: theme.gridLine,
+                color:
+                  isSorted || settings.colorByField === col
+                    ? theme.dependencyLineActive
+                    : theme.textMuted,
+              }}
+              title={`Sort by ${col}`}
+            >
+              <span className="truncate">{col}</span>
+              {renderSortIcon(col)}
+            </button>
+          );
+        })}
 
         {visibleColumns.length > 0 && (
-          <div
-            className="w-14 shrink-0 pr-2.5 pb-2.5 border-l text-right text-[10px] font-semibold uppercase tracking-wider"
+          <button
+            type="button"
+            onClick={() => cycleSortColumn(SORT_COL_START)}
+            title="Sort by start date"
+            className="group/hdr w-14 shrink-0 px-2 pb-2 border-l flex items-center justify-end gap-0.5 text-[10px] font-semibold uppercase tracking-wider cursor-pointer"
             style={{
               borderColor: theme.gridLine,
-              color: theme.textMuted,
+              color:
+                sort?.column === SORT_COL_START
+                  ? theme.dependencyLineActive
+                  : theme.textMuted,
             }}
           >
-            Start
-          </div>
+            {renderSortIcon(SORT_COL_START)}
+            <span>Start</span>
+          </button>
         )}
       </div>
 
@@ -208,7 +268,7 @@ export function TaskSidebar({
             else if (isGroup) rowBg = theme.rowAltBg;
 
             const canIndent =
-              !isFiltered &&
+              !isReorderLocked &&
               row.indexInParent > 0 &&
               layout.rows.some(
                 (r) =>
@@ -449,7 +509,7 @@ export function TaskSidebar({
                       <Plus className="w-3 h-3" />
                     </button>
                   )}
-                  {!isFiltered && (
+                  {!isReorderLocked && (
                     <>
                       <button
                         type="button"

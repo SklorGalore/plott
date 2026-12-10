@@ -31,6 +31,7 @@ import {
   type GanttProject,
   type ItemColor,
   type ProjectSettings,
+  type SortState,
 } from '@/core/types';
 
 const STORAGE_KEY = 'p-gantt:v1:project';
@@ -45,6 +46,7 @@ interface StoreState {
   selectedId: string | null;
   drawer: DrawerMode;
   filter: FilterState;
+  sort: SortState | null;
 }
 
 type Action =
@@ -71,6 +73,8 @@ type Action =
   | { type: 'TOGGLE_FILTER_VALUE'; field: string; value: string }
   | { type: 'CLEAR_FILTER_FIELD'; field: string }
   | { type: 'CLEAR_FILTERS' }
+  | { type: 'CYCLE_SORT'; column: string }
+  | { type: 'CLEAR_SORT' }
   | { type: 'TOGGLE_COLLAPSE'; id: string }
   | { type: 'SELECT'; id: string | null }
   | { type: 'SET_DRAWER'; drawer: DrawerMode }
@@ -149,6 +153,7 @@ function reducer(state: StoreState, action: Action): StoreState {
         ...next,
         selectedId: stillExists ? next.selectedId : null,
         filter: action.resetFilter ? EMPTY_FILTER : next.filter,
+        sort: action.resetFilter ? null : next.sort,
       };
     }
 
@@ -388,6 +393,20 @@ function reducer(state: StoreState, action: Action): StoreState {
         filter: EMPTY_FILTER,
       };
 
+    case 'CYCLE_SORT': {
+      const current = state.sort;
+      if (!current || current.column !== action.column) {
+        return { ...state, sort: { column: action.column, direction: 'asc' } };
+      }
+      if (current.direction === 'asc') {
+        return { ...state, sort: { column: action.column, direction: 'desc' } };
+      }
+      return { ...state, sort: null };
+    }
+
+    case 'CLEAR_SORT':
+      return { ...state, sort: null };
+
     case 'TOGGLE_COLLAPSE': {
       const nextItems = updateItemById(state.project.items, action.id, (item) => {
         if (item.type === 'milestone') return item;
@@ -458,6 +477,7 @@ interface GanttContextValue {
   selectedItem: GanttItem | null;
   drawer: DrawerMode;
   filter: FilterState;
+  sort: SortState | null;
   canUndo: boolean;
   canRedo: boolean;
   setProject: (project: GanttProject, pushHistory?: boolean, resetFilter?: boolean) => void;
@@ -483,6 +503,8 @@ interface GanttContextValue {
   toggleFilterValue: (field: string, value: string) => void;
   clearFilterField: (field: string) => void;
   clearFilters: () => void;
+  cycleSortColumn: (column: string) => void;
+  clearSort: () => void;
   toggleCollapse: (id: string) => void;
   selectItem: (id: string | null) => void;
   setDrawer: (drawer: DrawerMode) => void;
@@ -500,6 +522,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     selectedId: null,
     drawer: 'none' as DrawerMode,
     filter: EMPTY_FILTER,
+    sort: null as SortState | null,
   }));
 
   useEffect(() => {
@@ -603,6 +626,11 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     [],
   );
   const clearFilters = useCallback(() => dispatch({ type: 'CLEAR_FILTERS' }), []);
+  const cycleSortColumn = useCallback(
+    (column: string) => dispatch({ type: 'CYCLE_SORT', column }),
+    [],
+  );
+  const clearSort = useCallback(() => dispatch({ type: 'CLEAR_SORT' }), []);
   const toggleCollapse = useCallback(
     (id: string) => dispatch({ type: 'TOGGLE_COLLAPSE', id }),
     [],
@@ -627,6 +655,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       selectedItem,
       drawer: state.drawer,
       filter: state.filter,
+      sort: state.sort,
       canUndo: state.past.length > 0,
       canRedo: state.future.length > 0,
       setProject,
@@ -652,6 +681,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       toggleFilterValue,
       clearFilterField,
       clearFilters,
+      cycleSortColumn,
+      clearSort,
       toggleCollapse,
       selectItem,
       setDrawer,
@@ -664,6 +695,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       selectedItem,
       state.drawer,
       state.filter,
+      state.sort,
       state.past.length,
       state.future.length,
       setProject,
@@ -689,6 +721,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       toggleFilterValue,
       clearFilterField,
       clearFilters,
+      cycleSortColumn,
+      clearSort,
       toggleCollapse,
       selectItem,
       setDrawer,

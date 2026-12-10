@@ -60,7 +60,14 @@ describe('App UI integration', () => {
       'Q3 Platform Delivery',
     );
 
-    // Verify metadata columns and color-by-field work on imported CSV
+    // Verify metadata columns, column sorting, and color-by-field work on imported CSV
+    const voltageHeader = screen.getByTitle('Sort by Voltage');
+    fireEvent.click(voltageHeader); // asc
+    expect(screen.getByLabelText('Clear sort')).toBeTruthy();
+    fireEvent.click(voltageHeader); // desc
+    fireEvent.click(voltageHeader); // clear
+    expect(screen.queryByLabelText('Clear sort')).toBeNull();
+
     const colorBySelect = screen.getByLabelText(
       'Color bars by metadata field',
     ) as HTMLSelectElement;

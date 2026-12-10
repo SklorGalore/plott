@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   Columns3,
   Filter,
@@ -13,6 +15,8 @@ import {
   buildFieldColorMapping,
   collectMetadataFields,
   hasActiveFilter,
+  SORT_COL_NAME,
+  SORT_COL_START,
 } from '@/core/metadata';
 import { getSwatch, PALETTES, THEME_TOKENS } from '@/core/themes';
 import { COLOR_TOKENS, normalizeHexColor, type ColorToken } from '@/core/types';
@@ -30,10 +34,12 @@ export function FilterColorBar({
   const {
     project,
     filter,
+    sort,
     setFilterQuery,
     toggleFilterValue,
     clearFilterField,
     clearFilters,
+    clearSort,
     toggleVisibleColumn,
     addVisibleColumn,
     setColorByField,
@@ -381,6 +387,35 @@ export function FilterColorBar({
               Clear
             </button>
           </div>
+        )}
+
+        {/* Active column sort chip */}
+        {sort && (
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${activeBtnCls}`}
+          >
+            <span className="opacity-70">Sort:</span>
+            <span className="font-semibold">
+              {sort.column === SORT_COL_NAME
+                ? 'Name'
+                : sort.column === SORT_COL_START
+                  ? 'Start'
+                  : sort.column}
+            </span>
+            {sort.direction === 'asc' ? (
+              <ArrowUp className="w-3 h-3" />
+            ) : (
+              <ArrowDown className="w-3 h-3" />
+            )}
+            <button
+              type="button"
+              onClick={clearSort}
+              aria-label="Clear sort"
+              className="opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
         )}
       </div>
 

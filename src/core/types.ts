@@ -100,6 +100,19 @@ export const EMPTY_FILTER: FilterState = {
   fields: {},
 };
 
+export type SortDirection = 'asc' | 'desc';
+
+/**
+ * Column sort specification:
+ * - '__name__': Workstream / Task title
+ * - '__start__': Start / Milestone date
+ * - any other string: metadata field name (or 'Assignee')
+ */
+export interface SortState {
+  column: string;
+  direction: SortDirection;
+}
+
 export type ItemMetadata = Record<string, string>;
 
 export interface GroupItem {

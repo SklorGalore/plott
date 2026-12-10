@@ -26,7 +26,7 @@ import { useGanttStore } from '@/store/useGanttStore';
 const PRESET_ORDER: ExportPreset[] = ['slide-16-9', 'report', 'compact', 'auto'];
 
 export function ExportModal() {
-  const { project, filter, drawer, setDrawer } = useGanttStore();
+  const { project, filter, sort, drawer, setDrawer } = useGanttStore();
   const isDark = project.settings.theme === 'dark';
 
   const [options, setOptions] = useState<ExportOptions>({
@@ -48,8 +48,11 @@ export function ExportModal() {
 
   const filterActive = hasActiveFilter(filter);
   const layoutOpts = useMemo(
-    () => (filterActive && options.useActiveFilter ? { filter } : {}),
-    [filterActive, options.useActiveFilter, filter],
+    () => ({
+      filter: filterActive && options.useActiveFilter ? filter : undefined,
+      sort,
+    }),
+    [filterActive, options.useActiveFilter, filter, sort],
   );
 
   const svgMarkup = useMemo(
