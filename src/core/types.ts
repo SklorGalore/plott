@@ -68,6 +68,8 @@ export interface ProjectSettings {
   colorByField: string | null;
   /** User-customized value -> color overrides per field: colorFieldMap[field][value] = color */
   colorFieldMap: Record<string, Record<string, ItemColor>>;
+  /** User-configured value -> charm/icon overrides per metadata field */
+  iconFieldMap: Record<string, Record<string, string>>;
 }
 
 export const DEFAULT_SETTINGS: ProjectSettings = {
@@ -84,6 +86,7 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   visibleColumns: [],
   colorByField: null,
   colorFieldMap: {},
+  iconFieldMap: {},
 };
 
 export interface FilterState {
@@ -104,6 +107,7 @@ export interface GroupItem {
   type: 'group';
   name: string;
   color?: ItemColor;
+  icon?: string; // Built-in charm ID (e.g. "zap", "factory") or custom emoji
   meta?: ItemMetadata;
   collapsed?: boolean;
   children: GanttItem[];
@@ -117,6 +121,7 @@ export interface TaskItem {
   end: string; // Inclusive YYYY-MM-DD (>= start)
   progress?: number; // 0..100
   color?: ItemColor;
+  icon?: string;
   assignee?: string;
   notes?: string;
   meta?: ItemMetadata;
@@ -131,6 +136,7 @@ export interface MilestoneItem {
   name: string;
   date: string; // YYYY-MM-DD
   color?: ItemColor;
+  icon?: string;
   assignee?: string;
   notes?: string;
   meta?: ItemMetadata;
@@ -156,6 +162,7 @@ export interface FlatRow {
   hasChildren: boolean;
   isCollapsed: boolean;
   resolvedColor: ItemColor;
+  resolvedIcon?: string;
   /** Effective date span for rendering (rolled up for groups/parents with children) */
   computedStart: string | null;
   computedEnd: string | null;

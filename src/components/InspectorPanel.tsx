@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Copy, GitBranch, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Copy, GitBranch, Plus, Sparkles, Tag, Trash2, X } from 'lucide-react';
+import { CharmPicker } from '@/components/CharmIcon';
 import { addDays, inclusiveDurationDays, isValidIsoDate, maxIso } from '@/core/dates';
 import { ASSIGNEE_FIELD, collectMetadataFields } from '@/core/metadata';
 import { getSwatch, PALETTES, THEME_TOKENS } from '@/core/themes';
@@ -376,6 +377,23 @@ export function InspectorPanel() {
               className={`${inputCls} font-mono-code uppercase`}
             />
           </div>
+        </div>
+
+        {/* Category / Item Charm / Icon Picker */}
+        <div className="pt-2 border-t border-current/10 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 opacity-60" />
+            <label className="text-[10.5px] font-semibold uppercase tracking-wider opacity-60">
+              Charm / Icon
+            </label>
+          </div>
+          <CharmPicker
+            value={selectedItem.icon}
+            onChange={(nextIcon) =>
+              updateItem(selectedItem.id, (it) => ({ ...it, icon: nextIcon }))
+            }
+            isDark={isDark}
+          />
         </div>
 
         {/* Dependencies (Predecessors) */}

@@ -1,6 +1,7 @@
 import { formatShortDate } from './dates';
+import { renderCharmSvgString } from './icons';
 import { computeChartLayout, estimateTextWidth, type LayoutOptions } from './layout';
-import { buildLegendEntries, getItemFieldValue } from './metadata';
+import { buildLegendEntries, getFieldValueIcon, getItemFieldValue } from './metadata';
 import { getSwatch, THEME_TOKENS } from './themes';
 import { DEFAULT_EXPORT_OPTIONS, type ExportOptions, type GanttProject } from './types';
 
@@ -245,59 +246,92 @@ export function renderStandaloneSvg(
     }
 
     if (row.item.type === 'group') {
-      parts.push(
-        `<circle cx="${chartX + indentPx + 4}" cy="${cy}" r="3.5" fill="${swatch.bar}"/>`,
-      );
-      const maxTextW = nameColWidth - (indentPx + 24);
-      parts.push(
-        `<text x="${chartX + indentPx + 15}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12.5" font-weight="650">${escapeXml(truncateText(row.item.name, maxTextW, 12.5))}</text>`,
-      );
+      if (row.resolvedIcon) {
+        parts.push(
+          `<rect x="${chartX + indentPx - 2}" y="${cy - 9}" width="18" height="18" rx="5" fill="${swatch.softBg}"/>`,
+        );
+        parts.push(
+          renderCharmSvgString(row.resolvedIcon, chartX + indentPx + 1, cy - 6, 12, swatch.bar),
+        );
+        const maxTextW = nameColWidth - (indentPx + 28);
+        parts.push(
+          `<text x="${chartX + indentPx + 22}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12.5" font-weight="650">${escapeXml(truncateText(row.item.name, maxTextW, 12.5))}</text>`,
+        );
+      } else {
+        parts.push(
+          `<circle cx="${chartX + indentPx + 4}" cy="${cy}" r="3.5" fill="${swatch.bar}"/>`,
+        );
+        const maxTextW = nameColWidth - (indentPx + 24);
+        parts.push(
+          `<text x="${chartX + indentPx + 15}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12.5" font-weight="650">${escapeXml(truncateText(row.item.name, maxTextW, 12.5))}</text>`,
+        );
+      }
     } else if (row.item.type === 'milestone') {
       const dx = chartX + indentPx + 4;
-      parts.push(
-        `<rect x="${dx - 3.5}" y="${cy - 3.5}" width="7" height="7" rx="1" fill="${swatch.bar}" transform="rotate(45 ${dx} ${cy})"/>`,
-      );
+      if (row.resolvedIcon) {
+        parts.push(
+          renderCharmSvgString(row.resolvedIcon, chartX + indentPx - 1, cy - 6, 12, swatch.bar),
+        );
+      } else {
+        parts.push(
+          `<rect x="${dx - 3.5}" y="${cy - 3.5}" width="7" height="7" rx="1" fill="${swatch.bar}" transform="rotate(45 ${dx} ${cy})"/>`,
+        );
+      }
       const dateStr = formatShortDate(row.item.date);
       const maxTextW = nameColWidth - (indentPx + 24);
       parts.push(
-        `<text x="${chartX + indentPx + 15}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12" font-weight="550">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
+        `<text x="${chartX + indentPx + 16}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12" font-weight="550">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
       );
       parts.push(
         `<text x="${chartX + sidebarW - 10}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10.5" class="pg-num">${escapeXml(dateStr)}</text>`,
       );
     } else {
-      parts.push(
-        `<rect x="${chartX + indentPx + 1}" y="${cy - 3}" width="6" height="6" rx="2" fill="${swatch.bar}" opacity="${row.depth >= 2 ? '0.75' : '1'}"/>`,
-      );
+      if (row.resolvedIcon) {
+        parts.push(
+          renderCharmSvgString(row.resolvedIcon, chartX + indentPx - 1, cy - 6, 12, swatch.bar),
+        );
+      } else {
+        parts.push(
+          `<rect x="${chartX + indentPx + 1}" y="${cy - 3}" width="6" height="6" rx="2" fill="${swatch.bar}" opacity="${row.depth >= 2 ? '0.75' : '1'}"/>`,
+        );
+      }
       const dateStr = formatShortDate(row.item.start);
-      const maxTextW = nameColWidth - (indentPx + 22);
+      const maxTextW = nameColWidth - (indentPx + 24);
       parts.push(
-        `<text x="${chartX + indentPx + 13}" y="${cy + 4}" fill="${row.depth >= 2 ? theme.textSecondary : theme.textPrimary}" font-size="12" font-weight="${row.depth >= 2 ? '450' : '500'}">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
+        `<text x="${chartX + indentPx + 16}" y="${cy + 4}" fill="${row.depth >= 2 ? theme.textSecondary : theme.textPrimary}" font-size="12" font-weight="${row.depth >= 2 ? '450' : '500'}">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
       );
       parts.push(
         `<text x="${chartX + sidebarW - 10}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10.5" class="pg-num">${escapeXml(dateStr)}</text>`,
       );
     }
 
-    // Dynamic metadata column values
+    // Dynamic metadata column values (with optional category value charm)
     visibleColumns.forEach((colName, cIdx) => {
       const val = getItemFieldValue(row.item, colName);
       if (!val) return;
       const colX = chartX + nameColWidth + cIdx * colWidth;
       const isColorDriver = settings.colorByField === colName && row.item.type !== 'group';
-      const display = truncateText(val, colWidth - 18, 10.5);
+      const valIcon = getFieldValueIcon(project, colName, val);
+      const iconW = valIcon ? 13 : 0;
+      const display = truncateText(val, colWidth - 18 - iconW, 10.5);
 
       if (isColorDriver) {
-        const pillW = Math.min(colWidth - 12, estimateTextWidth(display, 10.5) + 12);
+        const pillW = Math.min(colWidth - 10, estimateTextWidth(display, 10.5) + iconW + 12);
         parts.push(
-          `<rect x="${colX + 6}" y="${cy - 9}" width="${pillW}" height="18" rx="9" fill="${swatch.softBg}"/>`,
+          `<rect x="${colX + 5}" y="${cy - 9}" width="${pillW}" height="18" rx="9" fill="${swatch.softBg}"/>`,
         );
+        if (valIcon) {
+          parts.push(renderCharmSvgString(valIcon, colX + 9, cy - 5, 10, swatch.softText));
+        }
         parts.push(
-          `<text x="${colX + 12}" y="${cy + 3.5}" fill="${swatch.softText}" font-size="10.5" font-weight="600" class="pg-num">${escapeXml(display)}</text>`,
+          `<text x="${colX + 11 + iconW}" y="${cy + 3.5}" fill="${swatch.softText}" font-size="10.5" font-weight="600" class="pg-num">${escapeXml(display)}</text>`,
         );
       } else {
+        if (valIcon) {
+          parts.push(renderCharmSvgString(valIcon, colX + 7, cy - 5, 10, theme.textSecondary));
+        }
         parts.push(
-          `<text x="${colX + 8}" y="${cy + 3.5}" fill="${theme.textSecondary}" font-size="10.5" font-weight="500" class="pg-num">${escapeXml(display)}</text>`,
+          `<text x="${colX + 8 + iconW}" y="${cy + 3.5}" fill="${theme.textSecondary}" font-size="10.5" font-weight="500" class="pg-num">${escapeXml(display)}</text>`,
         );
       }
     });
@@ -358,6 +392,17 @@ export function renderStandaloneSvg(
       );
 
       if (geom.labelPlacement === 'inside') {
+        if (geom.row.resolvedIcon) {
+          parts.push(
+            renderCharmSvgString(
+              geom.row.resolvedIcon,
+              bx + 8,
+              bodyY + geom.centerY - 6,
+              12,
+              swatch.textOnBar,
+            ),
+          );
+        }
         parts.push(
           `<text x="${timelineX + geom.labelX}" y="${bodyY + geom.centerY + 4}" fill="${swatch.textOnBar}" font-size="11.5" font-weight="550">${escapeXml(geom.labelText)}</text>`,
         );
@@ -367,6 +412,17 @@ export function renderStandaloneSvg(
           );
         }
       } else if (geom.labelPlacement === 'right') {
+        if (geom.row.resolvedIcon && geom.barWidth >= 24) {
+          parts.push(
+            renderCharmSvgString(
+              geom.row.resolvedIcon,
+              bx + geom.barWidth / 2 - 6,
+              bodyY + geom.centerY - 6,
+              12,
+              swatch.textOnBar,
+            ),
+          );
+        }
         const combined = geom.secondaryLabel
           ? `${geom.labelText} · ${geom.secondaryLabel}`
           : geom.labelText;
@@ -430,13 +486,23 @@ export function renderStandaloneSvg(
     }
 
     for (const entry of legend.entries) {
-      parts.push(
-        `<rect x="${cursorX}" y="${legendY - 9}" width="10" height="10" rx="3" fill="${entry.color}"/>`,
-      );
-      parts.push(
-        `<text x="${cursorX + 15}" y="${legendY}" fill="${theme.textSecondary}" font-size="11.5" font-weight="500">${escapeXml(entry.label)}</text>`,
-      );
-      cursorX += 15 + estimateTextWidth(entry.label, 11.5) + 18;
+      if (entry.icon) {
+        parts.push(
+          renderCharmSvgString(entry.icon, cursorX, legendY - 10, 12, entry.color),
+        );
+        parts.push(
+          `<text x="${cursorX + 16}" y="${legendY}" fill="${theme.textSecondary}" font-size="11.5" font-weight="500">${escapeXml(entry.label)}</text>`,
+        );
+        cursorX += 16 + estimateTextWidth(entry.label, 11.5) + 18;
+      } else {
+        parts.push(
+          `<rect x="${cursorX}" y="${legendY - 9}" width="10" height="10" rx="3" fill="${entry.color}"/>`,
+        );
+        parts.push(
+          `<text x="${cursorX + 15}" y="${legendY}" fill="${theme.textSecondary}" font-size="11.5" font-weight="500">${escapeXml(entry.label)}</text>`,
+        );
+        cursorX += 15 + estimateTextWidth(entry.label, 11.5) + 18;
+      }
     }
 
     parts.push(

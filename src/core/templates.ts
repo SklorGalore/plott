@@ -25,6 +25,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
             type: 'group',
             name: 'Phase 1 · Discovery & Design',
             color: 'indigo',
+            icon: 'compass',
             children: [
               {
                 id: 'task-research',
@@ -80,6 +81,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
             type: 'group',
             name: 'Phase 2 · Core Engineering',
             color: 'teal',
+            icon: 'code',
             children: [
               {
                 id: 'task-api',
@@ -125,6 +127,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
             type: 'group',
             name: 'Phase 3 · Beta & Launch',
             color: 'violet',
+            icon: 'rocket',
             children: [
               {
                 id: 'task-beta-cohort',
@@ -257,6 +260,15 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
           showProgress: false,
           visibleColumns: ['Voltage', 'MW', 'Status'],
           colorByField: 'Status',
+          iconFieldMap: {
+            Status: {
+              Approved: 'check',
+              'Pending ISO': 'clock',
+              Planned: 'calendar',
+              Forced: 'flame',
+              Derate: 'alert',
+            },
+          },
         },
         items: [
           {
@@ -264,6 +276,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
             type: 'group',
             name: 'North 345kV Corridor',
             color: 'indigo',
+            icon: 'zap',
             children: [
               {
                 id: 'tx-3401',
@@ -315,6 +328,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
             type: 'group',
             name: 'West 500kV Bulk Tie',
             color: 'teal',
+            icon: 'plug',
             children: [
               {
                 id: 'tx-5012',
@@ -354,6 +368,7 @@ export const PROJECT_TEMPLATES: ProjectTemplate[] = [
             type: 'group',
             name: 'Generation Fleet Outages',
             color: 'violet',
+            icon: 'factory',
             children: [
               {
                 id: 'gen-u1',

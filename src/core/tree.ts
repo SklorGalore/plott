@@ -108,6 +108,7 @@ export function flattenVisibleRows(
   items: GanttItem[],
   defaultColor: ItemColor = 'indigo',
   colorResolver?: (item: GanttItem, inherited: ItemColor) => ItemColor,
+  iconResolver?: (item: GanttItem) => string | undefined,
 ): FlatRow[] {
   const rows: FlatRow[] = [];
 
@@ -122,6 +123,7 @@ export function flattenVisibleRows(
       const resolvedColor: ItemColor = colorResolver
         ? colorResolver(item, inheritedColor)
         : (item.color ?? inheritedColor);
+      const resolvedIcon = iconResolver ? iconResolver(item) : item.icon;
       const children = getChildren(item);
       const hasChildren = children.length > 0;
       const isCollapsed = Boolean(item.type !== 'milestone' && item.collapsed);
@@ -171,6 +173,7 @@ export function flattenVisibleRows(
         hasChildren,
         isCollapsed,
         resolvedColor,
+        resolvedIcon,
         computedStart,
         computedEnd,
         computedProgress,

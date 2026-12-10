@@ -11,9 +11,10 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { CharmIcon } from '@/components/CharmIcon';
 import { formatShortDate } from '@/core/dates';
 import type { ChartLayout } from '@/core/layout';
-import { getItemFieldValue, hasActiveFilter } from '@/core/metadata';
+import { getFieldValueIcon, getItemFieldValue, hasActiveFilter } from '@/core/metadata';
 import { getSwatch, THEME_TOKENS } from '@/core/themes';
 import {
   createDefaultGroup,
@@ -268,28 +269,43 @@ export function TaskSidebar({
                     )}
                   </button>
 
-                  {/* Color / type marker */}
-                  <span className="mr-2 shrink-0 flex items-center justify-center w-3">
-                    {isMilestone ? (
+                  {/* Color / type / charm marker */}
+                  {row.resolvedIcon ? (
+                    isGroup ? (
                       <span
-                        className="w-2 h-2 rounded-[1.5px] rotate-45 block"
-                        style={{ backgroundColor: swatch.bar }}
-                      />
-                    ) : isGroup ? (
-                      <span
-                        className="w-2 h-2 rounded-full block"
-                        style={{ backgroundColor: swatch.bar }}
-                      />
+                        className="mr-2 shrink-0 w-5 h-5 rounded-md flex items-center justify-center"
+                        style={{ backgroundColor: swatch.softBg, color: swatch.bar }}
+                      >
+                        <CharmIcon icon={row.resolvedIcon} size={12} color={swatch.bar} />
+                      </span>
                     ) : (
-                      <span
-                        className="w-2 h-2 rounded-[2.5px] block"
-                        style={{
-                          backgroundColor: swatch.bar,
-                          opacity: row.depth >= 2 ? 0.72 : 1,
-                        }}
-                      />
-                    )}
-                  </span>
+                      <span className="mr-1.5 shrink-0 flex items-center justify-center w-3.5">
+                        <CharmIcon icon={row.resolvedIcon} size={12} color={swatch.bar} />
+                      </span>
+                    )
+                  ) : (
+                    <span className="mr-2 shrink-0 flex items-center justify-center w-3">
+                      {isMilestone ? (
+                        <span
+                          className="w-2 h-2 rounded-[1.5px] rotate-45 block"
+                          style={{ backgroundColor: swatch.bar }}
+                        />
+                      ) : isGroup ? (
+                        <span
+                          className="w-2 h-2 rounded-full block"
+                          style={{ backgroundColor: swatch.bar }}
+                        />
+                      ) : (
+                        <span
+                          className="w-2 h-2 rounded-[2.5px] block"
+                          style={{
+                            backgroundColor: swatch.bar,
+                            opacity: row.depth >= 2 ? 0.72 : 1,
+                          }}
+                        />
+                      )}
+                    </span>
+                  )}
 
                   {/* Name or inline rename input */}
                   <div className="min-w-0 flex-1">
@@ -353,6 +369,7 @@ export function TaskSidebar({
                 {visibleColumns.map((col) => {
                   const val = getItemFieldValue(row.item, col);
                   const isColorDriver = settings.colorByField === col && !isGroup;
+                  const valIcon = getFieldValueIcon(project, col, val);
                   return (
                     <div
                       key={col}
@@ -363,20 +380,26 @@ export function TaskSidebar({
                       {val ? (
                         isColorDriver ? (
                           <span
-                            className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold truncate max-w-full tabular-nums"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold truncate max-w-full tabular-nums"
                             style={{
                               backgroundColor: swatch.softBg,
                               color: swatch.softText,
                             }}
                           >
-                            {val}
+                            {valIcon && (
+                              <CharmIcon icon={valIcon} size={10} color={swatch.softText} />
+                            )}
+                            <span className="truncate">{val}</span>
                           </span>
                         ) : (
                           <span
-                            className="text-[11px] truncate tabular-nums"
+                            className="inline-flex items-center gap-1 text-[11px] truncate tabular-nums max-w-full"
                             style={{ color: theme.textSecondary }}
                           >
-                            {val}
+                            {valIcon && (
+                              <CharmIcon icon={valIcon} size={10} color={theme.textSecondary} />
+                            )}
+                            <span className="truncate">{val}</span>
                           </span>
                         )
                       ) : (

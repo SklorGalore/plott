@@ -79,6 +79,7 @@ type CanonicalColumn =
   | 'date'
   | 'progress'
   | 'color'
+  | 'icon'
   | 'assignee'
   | 'dependsOn'
   | 'notes';
@@ -142,6 +143,10 @@ const HEADER_ALIASES: Record<string, CanonicalColumn> = {
   color: 'color',
   colour: 'color',
   hex: 'color',
+
+  icon: 'icon',
+  charm: 'icon',
+  emoji: 'icon',
 
   assignee: 'assignee',
   owner: 'assignee',
@@ -371,6 +376,7 @@ export function importProjectFromCsv(
     const rawDate = getCell(row, 'date');
     const rawProgress = getCell(row, 'progress');
     const rawColor = getCell(row, 'color');
+    const icon = getCell(row, 'icon') || undefined;
     const assignee = getCell(row, 'assignee') || undefined;
     const notes = getCell(row, 'notes') || undefined;
     const depRefs = parseDependencyRefs(getCell(row, 'dependsOn'));
@@ -384,6 +390,7 @@ export function importProjectFromCsv(
     // Explicit Group/Phase row
     if (rawType === 'group' || rawType === 'phase' || rawType === 'section') {
       const grp = ensureGroup(name, color);
+      if (icon) grp.icon = icon;
       if (meta) grp.meta = { ...(grp.meta ?? {}), ...meta };
       if (rawId) idLookup.set(rawId.toLowerCase(), grp.id);
       idLookup.set(name.toLowerCase(), grp.id);
@@ -410,6 +417,7 @@ export function importProjectFromCsv(
         name,
         date: parsedDate ?? fallbackDate,
         color: color ?? 'rose',
+        icon,
         assignee,
         notes,
         meta,
@@ -443,6 +451,7 @@ export function importProjectFromCsv(
         end,
         progress: normalizeCsvProgress(rawProgress) ?? 0,
         color,
+        icon,
         assignee,
         notes,
         meta,

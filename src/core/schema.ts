@@ -77,6 +77,7 @@ const settingsSchema = z
     visibleColumns: z.array(z.string().trim().min(1)).optional(),
     colorByField: z.string().trim().min(1).nullable().optional(),
     colorFieldMap: z.record(z.string(), z.record(z.string(), itemColorSchema)).optional(),
+    iconFieldMap: z.record(z.string(), z.record(z.string(), z.string().trim().min(1))).optional(),
   })
   .optional()
   .transform((val) => ({
@@ -85,6 +86,7 @@ const settingsSchema = z
     visibleColumns: val?.visibleColumns ?? DEFAULT_SETTINGS.visibleColumns,
     colorByField: val?.colorByField ?? DEFAULT_SETTINGS.colorByField,
     colorFieldMap: val?.colorFieldMap ?? DEFAULT_SETTINGS.colorFieldMap,
+    iconFieldMap: val?.iconFieldMap ?? DEFAULT_SETTINGS.iconFieldMap,
   }));
 
 const rawMilestoneSchema = z.object({
@@ -93,6 +95,7 @@ const rawMilestoneSchema = z.object({
   name: z.string().min(1, 'Milestone name is required'),
   date: isoDateSchema,
   color: itemColorSchema.optional(),
+  icon: z.string().trim().min(1).optional(),
   assignee: z.string().optional(),
   notes: z.string().optional(),
   meta: itemMetaSchema,
@@ -107,6 +110,7 @@ const rawItemSchema: z.ZodType<GanttItem> = z.lazy(() =>
         type: z.literal('group'),
         name: z.string().min(1, 'Group name is required'),
         color: itemColorSchema.optional(),
+        icon: z.string().trim().min(1).optional(),
         meta: itemMetaSchema,
         collapsed: z.boolean().optional(),
         children: z.array(rawItemSchema).default([]),
@@ -119,6 +123,7 @@ const rawItemSchema: z.ZodType<GanttItem> = z.lazy(() =>
         end: isoDateSchema,
         progress: z.number().min(0).max(100).optional(),
         color: itemColorSchema.optional(),
+        icon: z.string().trim().min(1).optional(),
         assignee: z.string().optional(),
         notes: z.string().optional(),
         meta: itemMetaSchema,

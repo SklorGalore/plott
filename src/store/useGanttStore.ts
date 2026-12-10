@@ -66,6 +66,7 @@ type Action =
   | { type: 'ADD_VISIBLE_COLUMN'; field: string }
   | { type: 'SET_COLOR_BY_FIELD'; field: string | null }
   | { type: 'SET_FIELD_VALUE_COLOR'; field: string; value: string; color: ItemColor | null }
+  | { type: 'SET_FIELD_VALUE_ICON'; field: string; value: string; icon: string | null }
   | { type: 'SET_FILTER_QUERY'; query: string }
   | { type: 'TOGGLE_FILTER_VALUE'; field: string; value: string }
   | { type: 'CLEAR_FILTER_FIELD'; field: string }
@@ -332,6 +333,26 @@ function reducer(state: StoreState, action: Action): StoreState {
       );
     }
 
+    case 'SET_FIELD_VALUE_ICON': {
+      const prevMap = state.project.settings.iconFieldMap ?? {};
+      const fieldMap = { ...(prevMap[action.field] ?? {}) };
+      if (!action.icon || !action.icon.trim()) {
+        delete fieldMap[action.value];
+      } else {
+        fieldMap[action.value] = action.icon.trim();
+      }
+      const nextMap = { ...prevMap, [action.field]: fieldMap };
+      if (Object.keys(fieldMap).length === 0) delete nextMap[action.field];
+      return commitProject(
+        state,
+        {
+          ...state.project,
+          settings: { ...state.project.settings, iconFieldMap: nextMap },
+        },
+        false,
+      );
+    }
+
     case 'SET_FILTER_QUERY':
       return {
         ...state,
@@ -457,6 +478,7 @@ interface GanttContextValue {
   addVisibleColumn: (field: string) => void;
   setColorByField: (field: string | null) => void;
   setFieldValueColor: (field: string, value: string, color: ItemColor | null) => void;
+  setFieldValueIcon: (field: string, value: string, icon: string | null) => void;
   setFilterQuery: (query: string) => void;
   toggleFilterValue: (field: string, value: string) => void;
   clearFilterField: (field: string) => void;
@@ -563,6 +585,11 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_FIELD_VALUE_COLOR', field, value, color }),
     [],
   );
+  const setFieldValueIcon = useCallback(
+    (field: string, value: string, icon: string | null) =>
+      dispatch({ type: 'SET_FIELD_VALUE_ICON', field, value, icon }),
+    [],
+  );
   const setFilterQuery = useCallback(
     (query: string) => dispatch({ type: 'SET_FILTER_QUERY', query }),
     [],
@@ -620,6 +647,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       addVisibleColumn,
       setColorByField,
       setFieldValueColor,
+      setFieldValueIcon,
       setFilterQuery,
       toggleFilterValue,
       clearFilterField,
@@ -656,6 +684,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       addVisibleColumn,
       setColorByField,
       setFieldValueColor,
+      setFieldValueIcon,
       setFilterQuery,
       toggleFilterValue,
       clearFilterField,

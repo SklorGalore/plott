@@ -28,10 +28,10 @@ describe('CSV import', () => {
 
   it('imports grouped tasks, milestones, custom hex colors, progress formats, and dependencies by ID or name', () => {
     const csv = [
-      'key,phase,kind,title,start_date,due_date,completion,owner,colour,blocked_by',
-      'a1,Phase 1,task,"User research, interviews",4/1/2026,4/7/2026,100%,Maya,#2E8B57,',
-      'a2,Phase 1,task,Prototype,2026/4/8,2026/4/15,0.5,Liam,teal,a1',
-      'm1,Phase 1,milestone,Design Freeze,2026-04-16,,,Maya,#E11D48,"Prototype"',
+      'key,phase,kind,title,start_date,due_date,completion,owner,colour,icon,blocked_by',
+      'a1,Phase 1,task,"User research, interviews",4/1/2026,4/7/2026,100%,Maya,#2E8B57,zap,',
+      'a2,Phase 1,task,Prototype,2026/4/8,2026/4/15,0.5,Liam,teal,🚀,a1',
+      'm1,Phase 1,milestone,Design Freeze,2026-04-16,,,Maya,#E11D48,flag,"Prototype"',
     ].join('\n');
 
     const res = importProjectFromCsv(csv, { title: 'Spreadsheet Plan' });
@@ -48,6 +48,8 @@ describe('CSV import', () => {
     const rows = flattenVisibleRows(res.items);
     expect(rows).toHaveLength(4);
     expect(rows[1].item.type === 'task' && rows[1].item.color).toBe('#2E8B57');
+    expect(rows[1].item.icon).toBe('zap');
+    expect(rows[2].item.icon).toBe('🚀');
     expect(rows[2].item.type === 'task' && rows[2].item.progress).toBe(50);
     expect(rows[2].item.type === 'task' && rows[2].item.dependsOn).toEqual(['a1']);
     expect(rows[3].item.type === 'milestone' && rows[3].item.dependsOn).toEqual(['a2']);

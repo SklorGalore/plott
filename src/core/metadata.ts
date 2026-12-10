@@ -193,6 +193,40 @@ export function createColorResolver(
   };
 }
 
+export function getFieldValueIcon(
+  project: GanttProject,
+  field: string,
+  value: string | undefined,
+): string | undefined {
+  if (!value) return undefined;
+  return project.settings.iconFieldMap?.[field]?.[value];
+}
+
+export function createIconResolver(
+  project: GanttProject,
+): (item: GanttItem) => string | undefined {
+  const activeField = project.settings.colorByField;
+  const iconFieldMap = project.settings.iconFieldMap ?? {};
+
+  return (item: GanttItem): string | undefined => {
+    if (item.icon && item.icon.trim()) return item.icon.trim();
+    if (activeField && iconFieldMap[activeField]) {
+      const val = getItemFieldValue(item, activeField);
+      if (val && iconFieldMap[activeField][val]) {
+        return iconFieldMap[activeField][val];
+      }
+    }
+    // Check any visible column that has an explicit value icon mapped
+    for (const col of project.settings.visibleColumns ?? []) {
+      const colMap = iconFieldMap[col];
+      if (!colMap) continue;
+      const val = getItemFieldValue(item, col);
+      if (val && colMap[val]) return colMap[val];
+    }
+    return undefined;
+  };
+}
+
 export function hasActiveFilter(filter?: FilterState): boolean {
   if (!filter) return false;
   if (filter.query.trim().length > 0) return true;
@@ -309,6 +343,7 @@ export function filterProjectItems(
 export interface LegendEntry {
   label: string;
   color: string;
+  icon?: string;
 }
 
 export function buildLegendEntries(
@@ -336,7 +371,8 @@ export function buildLegendEntries(
       seenValues.add(val);
       const colorTokenOrHex = mapping[val] ?? 'slate';
       const sw = getSwatch(settings.palette, colorTokenOrHex, settings.theme);
-      entries.push({ label: val, color: sw.bar });
+      const icon = settings.iconFieldMap?.[colorByField]?.[val];
+      entries.push({ label: val, color: sw.bar, icon });
     }
     return { title: colorByField, entries };
   }

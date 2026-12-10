@@ -5,7 +5,7 @@ import {
   todayIso,
   type AxisTick,
 } from './dates';
-import { createColorResolver, filterProjectItems } from './metadata';
+import { createColorResolver, createIconResolver, filterProjectItems } from './metadata';
 import { flattenVisibleRows, getProjectDateBounds } from './tree';
 import type { FilterState, FlatRow, GanttProject, ZoomLevel } from './types';
 
@@ -277,7 +277,8 @@ export function computeChartLayout(
   const { settings, items } = project;
   const filtered = filterProjectItems(items, options.filter);
   const colorResolver = createColorResolver(project);
-  const rows = flattenVisibleRows(filtered.items, 'indigo', colorResolver);
+  const iconResolver = createIconResolver(project);
+  const rows = flattenVisibleRows(filtered.items, 'indigo', colorResolver, iconResolver);
   const { startDay, endDay } = getProjectDateBounds(
     filtered.items.length > 0 ? filtered.items : items,
     settings.zoom,
@@ -473,7 +474,8 @@ export function computeChartLayout(
         : undefined;
     const labelText = row.item.name;
     const estimatedLabelW = estimateTextWidth(labelText, 11.5);
-    const fitsInside = barWidth >= estimatedLabelW + 20;
+    const iconAllowance = row.resolvedIcon ? 16 : 0;
+    const fitsInside = barWidth >= estimatedLabelW + iconAllowance + 20;
 
     return {
       row,
@@ -491,7 +493,7 @@ export function computeChartLayout(
       milestoneSize: 0,
       labelText,
       labelPlacement: fitsInside ? 'inside' : 'right',
-      labelX: fitsInside ? barX + 10 : barX + barWidth + 9,
+      labelX: fitsInside ? barX + 10 + iconAllowance : barX + barWidth + 9,
       secondaryLabel: assignee,
     };
   });

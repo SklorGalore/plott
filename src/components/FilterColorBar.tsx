@@ -8,6 +8,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
+import { CharmIcon, CharmPicker } from '@/components/CharmIcon';
 import {
   buildFieldColorMapping,
   collectMetadataFields,
@@ -37,6 +38,7 @@ export function FilterColorBar({
     addVisibleColumn,
     setColorByField,
     setFieldValueColor,
+    setFieldValueIcon,
   } = useGanttStore();
 
   const { settings } = project;
@@ -416,6 +418,7 @@ export function FilterColorBar({
           <div className="flex flex-wrap items-center gap-1 relative">
             {colorByInfo.values.slice(0, 7).map((val) => {
               const assigned = colorByMapping[val] ?? 'slate';
+              const assignedIcon = settings.iconFieldMap?.[settings.colorByField!]?.[val];
               const sw = getSwatch(settings.palette, assigned, settings.theme);
               const isEditingThis = openMenu === 'color-val' && editingColorValue === val;
               return (
@@ -431,7 +434,7 @@ export function FilterColorBar({
                         setOpenMenu('color-val');
                       }
                     }}
-                    title={`Click to customize color for "${val}"`}
+                    title={`Click to customize color & charm for "${val}"`}
                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer transition-all ${
                       isEditingThis
                         ? 'ring-2 ring-indigo-500/60 border-indigo-400'
@@ -440,16 +443,20 @@ export function FilterColorBar({
                           : 'border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700'
                     }`}
                   >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: sw.bar }}
-                    />
+                    {assignedIcon ? (
+                      <CharmIcon icon={assignedIcon} size={11} color={sw.bar} />
+                    ) : (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: sw.bar }}
+                      />
+                    )}
                     <span className="max-w-24 truncate">{val}</span>
                   </button>
 
                   {isEditingThis && (
                     <div
-                      className={`absolute right-0 mt-1.5 w-52 rounded-xl border p-2.5 z-50 space-y-2 ${popoverCls}`}
+                      className={`absolute right-0 mt-1.5 w-64 rounded-xl border p-3 z-50 space-y-3 ${popoverCls}`}
                     >
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="font-semibold truncate">{val}</span>
@@ -461,7 +468,7 @@ export function FilterColorBar({
                             }
                             className="text-[10px] text-indigo-500 hover:underline cursor-pointer"
                           >
-                            Reset
+                            Reset color
                           </button>
                         )}
                       </div>
@@ -474,11 +481,9 @@ export function FilterColorBar({
                               key={tok}
                               type="button"
                               title={PALETTES[settings.palette].colors[tok].label}
-                              onClick={() => {
-                                setFieldValueColor(settings.colorByField!, val, tok);
-                                setOpenMenu('none');
-                                setEditingColorValue(null);
-                              }}
+                              onClick={() =>
+                                setFieldValueColor(settings.colorByField!, val, tok)
+                              }
                               className={`h-6 rounded-md border cursor-pointer ${
                                 active
                                   ? isDark
@@ -507,6 +512,20 @@ export function FilterColorBar({
                         <span className="text-[10.5px] font-mono-code opacity-75">
                           {sw.bar}
                         </span>
+                      </div>
+
+                      <div className="pt-2 border-t border-current/10 space-y-1.5">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider opacity-55">
+                          Category Charm / Icon
+                        </div>
+                        <CharmPicker
+                          value={assignedIcon}
+                          onChange={(nextIcon) =>
+                            setFieldValueIcon(settings.colorByField!, val, nextIcon ?? null)
+                          }
+                          isDark={isDark}
+                          compact
+                        />
                       </div>
                     </div>
                   )}

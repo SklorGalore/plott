@@ -23,10 +23,13 @@ describe('App UI integration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Milestone' }));
     expect(screen.getAllByText('New Milestone').length).toBeGreaterThan(0);
 
-    // Edit custom hex color & add a custom metadata field in Inspector
+    // Edit custom hex color, pick a built-in charm, & add a custom metadata field in Inspector
     const hexInput = screen.getByLabelText('Custom hex color') as HTMLInputElement;
     fireEvent.change(hexInput, { target: { value: '#14B8A6' } });
     expect(hexInput.value).toBe('#14B8A6');
+
+    fireEvent.click(screen.getByLabelText('Charm Lightning / Transmission'));
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('New metadata field name'), {
       target: { value: 'Region' },

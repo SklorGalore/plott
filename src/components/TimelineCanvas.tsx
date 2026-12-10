@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { SvgCharm } from '@/components/CharmIcon';
 import {
   addDays,
   diffDays,
@@ -675,7 +676,8 @@ export function TimelineCanvas({
               const progressPct = Math.max(0, Math.min(100, geom.row.computedProgress ?? 0));
               const progressW = settings.showProgress ? (bw * progressPct) / 100 : 0;
               const labelInside = geom.labelPlacement === 'inside' && bw >= 70;
-              const labelX = labelInside ? bx + 10 : bx + bw + 12;
+              const iconShift = geom.row.resolvedIcon ? 16 : 0;
+              const labelX = labelInside ? bx + 10 + iconShift : bx + bw + 12;
 
               return (
                 <g
@@ -779,9 +781,18 @@ export function TimelineCanvas({
                     </circle>
                   )}
 
-                  {/* Smart Label */}
+                  {/* Smart Label + optional bar charm */}
                   {labelInside ? (
                     <>
+                      {geom.row.resolvedIcon && (
+                        <SvgCharm
+                          icon={geom.row.resolvedIcon}
+                          x={bx + 8}
+                          y={geom.centerY - 6}
+                          size={12}
+                          color={swatch.textOnBar}
+                        />
+                      )}
                       <text
                         x={labelX}
                         y={geom.centerY + 4}
@@ -806,18 +817,29 @@ export function TimelineCanvas({
                       )}
                     </>
                   ) : (
-                    <text
-                      x={labelX}
-                      y={geom.centerY + 4}
-                      fill={theme.textPrimary}
-                      fontSize={11.5}
-                      fontWeight={500}
-                      className="pointer-events-none"
-                    >
-                      {geom.secondaryLabel
-                        ? `${geom.labelText} · ${geom.secondaryLabel}`
-                        : geom.labelText}
-                    </text>
+                    <>
+                      {geom.row.resolvedIcon && bw >= 24 && (
+                        <SvgCharm
+                          icon={geom.row.resolvedIcon}
+                          x={bx + bw / 2 - 6}
+                          y={geom.centerY - 6}
+                          size={12}
+                          color={swatch.textOnBar}
+                        />
+                      )}
+                      <text
+                        x={labelX}
+                        y={geom.centerY + 4}
+                        fill={theme.textPrimary}
+                        fontSize={11.5}
+                        fontWeight={500}
+                        className="pointer-events-none"
+                      >
+                        {geom.secondaryLabel
+                          ? `${geom.labelText} · ${geom.secondaryLabel}`
+                          : geom.labelText}
+                      </text>
+                    </>
                   )}
                 </g>
               );
