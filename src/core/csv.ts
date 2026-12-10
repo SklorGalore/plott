@@ -77,7 +77,7 @@ export function parseCsvMatrix(source: string): string[][] {
   return rows;
 }
 
-type CanonicalColumn =
+export type CanonicalColumn =
   | 'id'
   | 'name'
   | 'type'
@@ -92,25 +92,72 @@ type CanonicalColumn =
   | 'dependsOn'
   | 'notes';
 
+export type CsvColumnRole = CanonicalColumn | 'meta' | 'ignore';
+
+export type CsvMatchConfidence = 'exact' | 'inferred' | 'meta';
+
+export interface CsvColumnInference {
+  index: number;
+  header: string;
+  role: CsvColumnRole;
+  confidence: CsvMatchConfidence;
+  samples: string[];
+}
+
+export interface CsvFieldOption {
+  role: CanonicalColumn;
+  label: string;
+  required?: boolean;
+  group: 'core' | 'optional';
+}
+
+export const CSV_FIELD_OPTIONS: readonly CsvFieldOption[] = [
+  { role: 'name', label: 'Task / Item Name', required: true, group: 'core' },
+  { role: 'start', label: 'Start Date', group: 'core' },
+  { role: 'end', label: 'End Date', group: 'core' },
+  { role: 'date', label: 'Milestone / Single Date', group: 'core' },
+  { role: 'group', label: 'Phase / Group', group: 'core' },
+  { role: 'type', label: 'Item Type (task / milestone / group)', group: 'core' },
+  { role: 'id', label: 'Unique ID', group: 'core' },
+  { role: 'progress', label: 'Progress (%)', group: 'optional' },
+  { role: 'assignee', label: 'Assignee / Owner', group: 'optional' },
+  { role: 'dependsOn', label: 'Depends On (Predecessors)', group: 'optional' },
+  { role: 'color', label: 'Bar Color', group: 'optional' },
+  { role: 'icon', label: 'Charm / Icon', group: 'optional' },
+  { role: 'notes', label: 'Notes / Description', group: 'optional' },
+] as const;
+
 const HEADER_ALIASES: Record<string, CanonicalColumn> = {
   id: 'id',
   key: 'id',
   task_id: 'id',
   taskid: 'id',
+  item_id: 'id',
+  itemid: 'id',
+  record_id: 'id',
   slug: 'id',
+  code: 'id',
 
   name: 'name',
   title: 'name',
   task: 'name',
   task_name: 'name',
   taskname: 'name',
+  activity: 'name',
+  activity_name: 'name',
+  deliverable: 'name',
+  work_item: 'name',
+  work_package: 'name',
+  subject: 'name',
   summary: 'name',
   item: 'name',
+  item_name: 'name',
 
   type: 'type',
   kind: 'type',
   item_type: 'type',
   itemtype: 'type',
+  row_type: 'type',
 
   group: 'group',
   phase: 'group',
@@ -118,35 +165,57 @@ const HEADER_ALIASES: Record<string, CanonicalColumn> = {
   category: 'group',
   workstream: 'group',
   parent: 'group',
+  parent_task: 'group',
   epic: 'group',
+  program: 'group',
+  project: 'group',
+  corridor: 'group',
+  wbs: 'group',
 
   start: 'start',
   start_date: 'start',
   startdate: 'start',
+  start_dt: 'start',
+  planned_start: 'start',
+  scheduled_start: 'start',
+  actual_start: 'start',
   begin: 'start',
+  begin_date: 'start',
   from: 'start',
+  from_date: 'start',
 
   end: 'end',
   end_date: 'end',
   enddate: 'end',
+  end_dt: 'end',
+  planned_end: 'end',
+  scheduled_end: 'end',
+  actual_end: 'end',
   due: 'end',
   due_date: 'end',
   duedate: 'end',
   finish: 'end',
+  finish_date: 'end',
+  completion_date: 'end',
   to: 'end',
+  to_date: 'end',
 
   date: 'date',
   target_date: 'date',
   targetdate: 'date',
   milestone_date: 'date',
+  event_date: 'date',
 
   progress: 'progress',
   percent: 'progress',
   percentage: 'progress',
   pct: 'progress',
+  pct_complete: 'progress',
+  percent_complete: 'progress',
   completion: 'progress',
   complete: 'progress',
   '%': 'progress',
+  '%_complete': 'progress',
 
   color: 'color',
   colour: 'color',
@@ -157,10 +226,14 @@ const HEADER_ALIASES: Record<string, CanonicalColumn> = {
   emoji: 'icon',
 
   assignee: 'assignee',
+  assigned_to: 'assignee',
   owner: 'assignee',
   lead: 'assignee',
   team: 'assignee',
+  crew: 'assignee',
   person: 'assignee',
+  resource: 'assignee',
+  responsible: 'assignee',
 
   depends_on: 'dependsOn',
   dependson: 'dependsOn',
@@ -168,6 +241,7 @@ const HEADER_ALIASES: Record<string, CanonicalColumn> = {
   dependency: 'dependsOn',
   predecessors: 'dependsOn',
   predecessor: 'dependsOn',
+  predecessor_ids: 'dependsOn',
   after: 'dependsOn',
   blocked_by: 'dependsOn',
   blockedby: 'dependsOn',
@@ -176,14 +250,145 @@ const HEADER_ALIASES: Record<string, CanonicalColumn> = {
   note: 'notes',
   description: 'notes',
   details: 'notes',
+  comments: 'notes',
+  comment: 'notes',
+  remarks: 'notes',
 };
 
+function normalizeHeaderKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9%]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
 function normalizeHeader(raw: string): CanonicalColumn | null {
-  const key = raw
+  const simple = raw
     .trim()
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
-  return HEADER_ALIASES[key] ?? null;
+  if (HEADER_ALIASES[simple]) return HEADER_ALIASES[simple];
+  const cleaned = normalizeHeaderKey(raw);
+  return HEADER_ALIASES[cleaned] ?? null;
+}
+
+const FUZZY_HEADER_RULES: { role: CanonicalColumn; pattern: RegExp }[] = [
+  { role: 'start', pattern: /(^|_)(start|begin|commence|from|kickoff|open)(_|$)/ },
+  { role: 'end', pattern: /(^|_)(end|finish|due|stop|close|return|complete_date|to)(_|$)/ },
+  { role: 'date', pattern: /(^|_)(target_date|milestone_date|event_date|date)(_|$)/ },
+  { role: 'name', pattern: /(^|_)(name|title|task|activity|deliverable|subject|work_item|work_package|label|event)(_|$)/ },
+  { role: 'group', pattern: /(^|_)(group|phase|workstream|section|corridor|program|epic|category|parent|wbs)(_|$)/ },
+  { role: 'dependsOn', pattern: /(^|_)(depend|depends|dependency|dependencies|predecessor|predecessors|blocked)(_|$)/ },
+  { role: 'progress', pattern: /(^|_)(progress|percent|pct|completion)(_|$)/ },
+  { role: 'assignee', pattern: /(^|_)(assign|assignee|owner|lead|crew|team|resource|responsible)(_|$)/ },
+  { role: 'notes', pattern: /(^|_)(note|notes|desc|description|detail|details|comment|comments|remark|remarks)(_|$)/ },
+  { role: 'color', pattern: /(^|_)(color|colour|hex)(_|$)/ },
+  { role: 'icon', pattern: /(^|_)(icon|charm|emoji)(_|$)/ },
+  { role: 'type', pattern: /(^|_)(item_type|row_type|kind)(_|$)/ },
+];
+
+const STRICT_TEXT_DATE_RE =
+  /^(?:\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s.-]+\d{1,2},?[\s.-]+\d{4}|\d{1,2}[\s.-]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s.-]+\d{4})$/i;
+
+function isStrictDateSample(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || !STRICT_TEXT_DATE_RE.test(trimmed)) return false;
+  return normalizeCsvDate(trimmed) !== null;
+}
+
+/**
+ * Inspect CSV headers and sample data rows to automatically infer column roles:
+ * 1. Exact header alias match (confidence: 'exact')
+ * 2. Fuzzy token match for remaining unclaimed canonical fields (confidence: 'inferred')
+ * 3. Value-based date sniffing when no date columns matched by header (confidence: 'inferred')
+ * All remaining columns default to 'meta' (preserved as custom metadata columns).
+ */
+export function inferCsvColumnMapping(matrix: string[][]): CsvColumnInference[] {
+  if (matrix.length === 0) return [];
+  const headerRow = matrix[0];
+  const sampleLimit = Math.min(matrix.length, 15);
+
+  const inferences: CsvColumnInference[] = headerRow.map((rawCol, idx) => {
+    const samples: string[] = [];
+    for (let r = 1; r < sampleLimit && samples.length < 3; r++) {
+      const val = (matrix[r]?.[idx] ?? '').trim();
+      if (val && !samples.includes(val)) samples.push(val);
+    }
+    return {
+      index: idx,
+      header: rawCol.trim() || `Column ${idx + 1}`,
+      role: 'meta',
+      confidence: 'meta',
+      samples,
+    };
+  });
+
+  const claimed = new Set<CanonicalColumn>();
+
+  // Pass 1: exact alias matches
+  for (let i = 0; i < headerRow.length; i++) {
+    const trimmed = headerRow[i].trim();
+    if (!trimmed) {
+      inferences[i].role = 'ignore';
+      continue;
+    }
+    const exact = normalizeHeader(trimmed);
+    if (exact && !claimed.has(exact)) {
+      inferences[i].role = exact;
+      inferences[i].confidence = 'exact';
+      claimed.add(exact);
+    }
+  }
+
+  // Pass 2: fuzzy token matches for still-unclaimed canonical fields
+  for (let i = 0; i < headerRow.length; i++) {
+    if (inferences[i].role !== 'meta') continue;
+    const key = normalizeHeaderKey(headerRow[i]);
+    if (!key) continue;
+    for (const rule of FUZZY_HEADER_RULES) {
+      if (claimed.has(rule.role)) continue;
+      if (rule.pattern.test(key)) {
+        inferences[i].role = rule.role;
+        inferences[i].confidence = 'inferred';
+        claimed.add(rule.role);
+        break;
+      }
+    }
+  }
+
+  // Pass 3: value-based date sniffing if NO date columns matched at all
+  if (!claimed.has('start') && !claimed.has('end') && !claimed.has('date')) {
+    const dateColIndices: number[] = [];
+    for (let i = 0; i < headerRow.length; i++) {
+      if (inferences[i].role !== 'meta') continue;
+      let nonEmpty = 0;
+      let dateLike = 0;
+      for (let r = 1; r < sampleLimit; r++) {
+        const val = (matrix[r]?.[i] ?? '').trim();
+        if (!val) continue;
+        nonEmpty += 1;
+        if (isStrictDateSample(val)) dateLike += 1;
+      }
+      if (nonEmpty > 0 && dateLike / nonEmpty >= 0.6) {
+        dateColIndices.push(i);
+      }
+    }
+    if (dateColIndices.length >= 2) {
+      inferences[dateColIndices[0]].role = 'start';
+      inferences[dateColIndices[0]].confidence = 'inferred';
+      claimed.add('start');
+      inferences[dateColIndices[1]].role = 'end';
+      inferences[dateColIndices[1]].confidence = 'inferred';
+      claimed.add('end');
+    } else if (dateColIndices.length === 1) {
+      inferences[dateColIndices[0]].role = 'start';
+      inferences[dateColIndices[0]].confidence = 'inferred';
+      claimed.add('start');
+    }
+  }
+
+  return inferences;
 }
 
 /**
@@ -273,11 +478,16 @@ export type CsvImportResult =
     }
   | { ok: false; error: string };
 
-export function importProjectFromCsv(
-  source: string,
-  options: { title?: string } = {},
+export interface CsvImportOptions {
+  title?: string;
+  /** Optional explicit per-column role mapping indexed by header column position */
+  columnMapping?: CsvColumnRole[];
+}
+
+export function importProjectFromCsvMatrix(
+  matrix: string[][],
+  options: CsvImportOptions = {},
 ): CsvImportResult {
-  const matrix = parseCsvMatrix(source);
   if (matrix.length < 2) {
     return {
       ok: false,
@@ -289,21 +499,40 @@ export function importProjectFromCsv(
   const colIndex = new Map<CanonicalColumn, number>();
   const customColEntries: { name: string; index: number }[] = [];
 
-  headerRow.forEach((rawCol, idx) => {
-    const trimmedCol = rawCol.trim();
-    if (!trimmedCol) return;
-    const canonical = normalizeHeader(trimmedCol);
-    if (canonical && !colIndex.has(canonical)) {
-      colIndex.set(canonical, idx);
-    } else if (!canonical) {
-      customColEntries.push({ name: trimmedCol, index: idx });
+  if (options.columnMapping) {
+    headerRow.forEach((rawCol, idx) => {
+      const role = options.columnMapping?.[idx] ?? 'meta';
+      const trimmedCol = rawCol.trim() || `Column ${idx + 1}`;
+      if (role === 'ignore') return;
+      if (role === 'meta') {
+        if (rawCol.trim()) {
+          customColEntries.push({ name: trimmedCol, index: idx });
+        }
+        return;
+      }
+      if (!colIndex.has(role)) {
+        colIndex.set(role, idx);
+      }
+    });
+  } else {
+    const inferred = inferCsvColumnMapping(matrix);
+    for (const col of inferred) {
+      if (col.role === 'ignore') continue;
+      if (col.role === 'meta') {
+        if (headerRow[col.index]?.trim()) {
+          customColEntries.push({ name: col.header, index: col.index });
+        }
+      } else if (!colIndex.has(col.role)) {
+        colIndex.set(col.role, col.index);
+      }
     }
-  });
+  }
 
   if (!colIndex.has('name')) {
     return {
       ok: false,
-      error: 'Missing required task name column (expected "name", "title", or "task").',
+      error:
+        'Missing required task name column. Map one of your CSV columns to "Task / Item Name".',
     };
   }
 
@@ -588,6 +817,14 @@ export function importProjectFromCsv(
       warnings,
     },
   };
+}
+
+export function importProjectFromCsv(
+  source: string,
+  options: CsvImportOptions = {},
+): CsvImportResult {
+  const matrix = parseCsvMatrix(source);
+  return importProjectFromCsvMatrix(matrix, options);
 }
 
 export function generateSampleCsv(): string {

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   generateSampleCsv,
   importProjectFromCsv,
+  importProjectFromCsvMatrix,
+  inferCsvColumnMapping,
   normalizeCsvDate,
   parseCsvMatrix,
 } from '@/core/csv';
@@ -87,5 +89,65 @@ describe('CSV import', () => {
       MW: '0',
       Recall: '4h',
     });
+  });
+
+  it('infers fuzzy headers and date-valued columns automatically while preserving custom metadata', () => {
+    const fuzzyCsv = [
+      'Equipment Event,Planned Start (UTC),Return to Service,Asset Corridor,Crew Lead,Voltage Rating',
+      'Line 5001 Inspection,2026-07-01,2026-07-05,North Loop,Team A,500 kV',
+      'Breaker 44 Test,2026-07-06,2026-07-08,North Loop,Team B,345 kV',
+    ].join('\n');
+    const matrix = parseCsvMatrix(fuzzyCsv);
+    const inferred = inferCsvColumnMapping(matrix);
+    expect(inferred.map((c) => c.role)).toEqual([
+      'name',
+      'start',
+      'end',
+      'group',
+      'assignee',
+      'meta',
+    ]);
+    expect(inferred[0].confidence).toBe('inferred');
+
+    const res = importProjectFromCsvMatrix(matrix);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.summary.groupCount).toBe(1);
+    expect(res.summary.taskCount).toBe(2);
+    expect(res.summary.customColumns).toEqual(['Voltage Rating']);
+
+    // Cryptic headers with date values sniff start/end without misclassifying numbers as dates
+    const crypticMatrix = parseCsvMatrix(
+      [
+        'ColA,ColB,ColC,ColD',
+        'Substation Upgrade,2026-08-01,2026-08-15,500',
+        'Relay Cutover,2026-08-16,2026-08-20,345',
+      ].join('\n'),
+    );
+    const crypticInferred = inferCsvColumnMapping(crypticMatrix);
+    expect(crypticInferred.map((c) => c.role)).toEqual(['meta', 'start', 'end', 'meta']);
+  });
+
+  it('supports explicit manual column mapping including ignoring columns', () => {
+    const matrix = parseCsvMatrix(
+      [
+        'F1,F2,F3,F4,F5,F6',
+        'Corridor West,Pole Replacement,2026-09-01,2026-09-12,230 kV,INTERNAL_NOISE',
+      ].join('\n'),
+    );
+
+    const res = importProjectFromCsvMatrix(matrix, {
+      title: 'Mapped Sheet',
+      columnMapping: ['group', 'name', 'start', 'end', 'meta', 'ignore'],
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.summary.groupCount).toBe(1);
+    expect(res.summary.taskCount).toBe(1);
+    expect(res.summary.customColumns).toEqual(['F5']);
+    const rows = flattenVisibleRows(res.items);
+    expect(rows[0].item.name).toBe('Corridor West');
+    expect(rows[1].item.name).toBe('Pole Replacement');
+    expect(rows[1].item.meta).toEqual({ F5: '230 kV' });
   });
 });
