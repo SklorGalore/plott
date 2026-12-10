@@ -111,6 +111,7 @@ type Action =
   | { type: 'SET_COLOR_BY_FIELD'; field: string | null }
   | { type: 'SET_FIELD_VALUE_COLOR'; field: string; value: string; color: ItemColor | null }
   | { type: 'SET_FIELD_VALUE_ICON'; field: string; value: string; icon: string | null }
+  | { type: 'CLEAR_FIELD_STYLE_OVERRIDES'; field: string }
   | { type: 'SET_FILTER_QUERY'; query: string }
   | { type: 'SET_DATE_RANGE'; dateRange: DateRangeFilter | undefined }
   | { type: 'CLEAR_DATE_RANGE' }
@@ -405,6 +406,28 @@ function reducer(state: StoreState, action: Action): StoreState {
       );
     }
 
+    case 'CLEAR_FIELD_STYLE_OVERRIDES': {
+      const nextColorMap = { ...(state.project.settings.colorFieldMap ?? {}) };
+      const nextIconMap = { ...(state.project.settings.iconFieldMap ?? {}) };
+      const hadColor = action.field in nextColorMap;
+      const hadIcon = action.field in nextIconMap;
+      if (!hadColor && !hadIcon) return state;
+      delete nextColorMap[action.field];
+      delete nextIconMap[action.field];
+      return commitProject(
+        state,
+        {
+          ...state.project,
+          settings: {
+            ...state.project.settings,
+            colorFieldMap: nextColorMap,
+            iconFieldMap: nextIconMap,
+          },
+        },
+        false,
+      );
+    }
+
     case 'SET_FILTER_QUERY':
       return {
         ...state,
@@ -568,6 +591,7 @@ interface GanttContextValue {
   setColorByField: (field: string | null) => void;
   setFieldValueColor: (field: string, value: string, color: ItemColor | null) => void;
   setFieldValueIcon: (field: string, value: string, icon: string | null) => void;
+  clearFieldStyleOverrides: (field: string) => void;
   setFilterQuery: (query: string) => void;
   setDateRange: (dateRange: DateRangeFilter | undefined) => void;
   clearDateRange: () => void;
@@ -728,6 +752,10 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_FIELD_VALUE_ICON', field, value, icon }),
     [],
   );
+  const clearFieldStyleOverrides = useCallback(
+    (field: string) => dispatch({ type: 'CLEAR_FIELD_STYLE_OVERRIDES', field }),
+    [],
+  );
   const setFilterQuery = useCallback(
     (query: string) => dispatch({ type: 'SET_FILTER_QUERY', query }),
     [],
@@ -812,6 +840,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       setColorByField,
       setFieldValueColor,
       setFieldValueIcon,
+      clearFieldStyleOverrides,
       setFilterQuery,
       setDateRange,
       clearDateRange,
@@ -862,6 +891,7 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       setColorByField,
       setFieldValueColor,
       setFieldValueIcon,
+      clearFieldStyleOverrides,
       setFilterQuery,
       setDateRange,
       clearDateRange,

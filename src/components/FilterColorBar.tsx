@@ -11,7 +11,7 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { CharmIcon, CharmPicker } from '@/components/CharmIcon';
+import { ColorByManager, type ColorMenuState } from '@/components/ColorByManager';
 import {
   addDays,
   isValidIsoDate,
@@ -28,8 +28,7 @@ import {
   SORT_COL_NAME,
   SORT_COL_START,
 } from '@/core/metadata';
-import { getSwatch, PALETTES, THEME_TOKENS } from '@/core/themes';
-import { COLOR_TOKENS, normalizeHexColor, type ColorToken } from '@/core/types';
+import { THEME_TOKENS } from '@/core/themes';
 import { useGanttStore } from '@/store/useGanttStore';
 
 const MAX_FILTER_VALUES_SHOWN = 100;
@@ -61,14 +60,16 @@ export function FilterColorBar({
     setColorByField,
     setFieldValueColor,
     setFieldValueIcon,
+    clearFieldStyleOverrides,
   } = useGanttStore();
 
   const { settings } = project;
   const isDark = settings.theme === 'dark';
   const theme = THEME_TOKENS[settings.theme];
 
-  const [openMenu, setOpenMenu] = useState<'none' | 'columns' | 'filter' | 'date-range' | 'color-val'>('none');
-  const [editingColorValue, setEditingColorValue] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<
+    'none' | 'columns' | 'filter' | 'date-range' | 'color-val' | 'color-manager' | 'color-modal'
+  >('none');
   const [newColDraft, setNewColDraft] = useState('');
   const [selectedFilterField, setSelectedFilterField] = useState<string>('');
   const [filterValueSearch, setFilterValueSearch] = useState('');
@@ -85,10 +86,10 @@ export function FilterColorBar({
     function handleOutside(e: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpenMenu('none');
-        setEditingColorValue(null);
       }
     }
-    if (openMenu !== 'none') {
+    // Modal mode is portaled to document.body and manages its own backdrop dismissal
+    if (openMenu !== 'none' && openMenu !== 'color-modal') {
       document.addEventListener('mousedown', handleOutside);
       return () => document.removeEventListener('mousedown', handleOutside);
     }
@@ -674,7 +675,16 @@ export function FilterColorBar({
             id="pg-color-by"
             aria-label="Color bars by metadata field"
             value={settings.colorByField ?? ''}
-            onChange={(e) => setColorByField(e.target.value || null)}
+            onChange={(e) => {
+              setColorByField(e.target.value || null);
+              if (
+                openMenu === 'color-val' ||
+                openMenu === 'color-manager' ||
+                openMenu === 'color-modal'
+              ) {
+                setOpenMenu('none');
+              }
+            }}
             className={`rounded-lg border px-2 py-1 text-xs font-medium cursor-pointer focus:outline-none ${
               settings.colorByField
                 ? activeBtnCls
@@ -692,126 +702,38 @@ export function FilterColorBar({
           </select>
         </div>
 
-        {/* Inline Value -> Color Key chips (clickable to customize color!) */}
+        {/* Inline Value -> Color Key chips + Overflow Dropdown / Pop-out Manager */}
         {settings.colorByField && colorByInfo && colorByInfo.values.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 relative">
-            {colorByInfo.values.slice(0, 7).map((val) => {
-              const assigned = colorByMapping[val] ?? 'slate';
-              const assignedIcon = settings.iconFieldMap?.[settings.colorByField!]?.[val];
-              const sw = getSwatch(settings.palette, assigned, settings.theme);
-              const isEditingThis = openMenu === 'color-val' && editingColorValue === val;
-              return (
-                <div key={val} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isEditingThis) {
-                        setOpenMenu('none');
-                        setEditingColorValue(null);
-                      } else {
-                        setEditingColorValue(val);
-                        setOpenMenu('color-val');
-                      }
-                    }}
-                    title={`Click to customize color & charm for "${val}"`}
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border cursor-pointer transition-all ${
-                      isEditingThis
-                        ? 'ring-2 ring-indigo-500/60 border-indigo-400'
-                        : isDark
-                          ? 'border-[#252D3C] bg-[#0F1218] hover:bg-white/[0.06] text-zinc-200'
-                          : 'border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700'
-                    }`}
-                  >
-                    {assignedIcon ? (
-                      <CharmIcon icon={assignedIcon} size={11} color={sw.bar} />
-                    ) : (
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: sw.bar }}
-                      />
-                    )}
-                    <span className="max-w-24 truncate">{val}</span>
-                  </button>
-
-                  {isEditingThis && (
-                    <div
-                      className={`absolute right-0 mt-1.5 w-64 rounded-xl border p-3 z-50 space-y-3 ${popoverCls}`}
-                    >
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold truncate">{val}</span>
-                        {settings.colorFieldMap[settings.colorByField!]?.[val] && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFieldValueColor(settings.colorByField!, val, null)
-                            }
-                            className="text-[10px] text-indigo-500 hover:underline cursor-pointer"
-                          >
-                            Reset color
-                          </button>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {COLOR_TOKENS.map((tok: ColorToken) => {
-                          const tokenSw = getSwatch(settings.palette, tok, settings.theme);
-                          const active = assigned === tok;
-                          return (
-                            <button
-                              key={tok}
-                              type="button"
-                              title={PALETTES[settings.palette].colors[tok].label}
-                              onClick={() =>
-                                setFieldValueColor(settings.colorByField!, val, tok)
-                              }
-                              className={`h-6 rounded-md border cursor-pointer ${
-                                active
-                                  ? isDark
-                                    ? 'border-white scale-105'
-                                    : 'border-zinc-900 scale-105'
-                                  : 'border-transparent hover:scale-105'
-                              }`}
-                              style={{ backgroundColor: tokenSw.bar }}
-                            />
-                          );
-                        })}
-                      </div>
-                      <div className="flex items-center gap-1.5 pt-1 border-t border-current/10">
-                        <input
-                          type="color"
-                          aria-label={`Custom color for ${val}`}
-                          value={normalizeHexColor(sw.bar) ?? '#6366F1'}
-                          onChange={(e) => {
-                            const hex = normalizeHexColor(e.target.value);
-                            if (hex) {
-                              setFieldValueColor(settings.colorByField!, val, hex);
-                            }
-                          }}
-                          className="w-6 h-6 rounded cursor-pointer border-0 p-0 bg-transparent"
-                        />
-                        <span className="text-[10.5px] font-mono-code opacity-75">
-                          {sw.bar}
-                        </span>
-                      </div>
-
-                      <div className="pt-2 border-t border-current/10 space-y-1.5">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider opacity-55">
-                          Category Charm / Icon
-                        </div>
-                        <CharmPicker
-                          value={assignedIcon}
-                          onChange={(nextIcon) =>
-                            setFieldValueIcon(settings.colorByField!, val, nextIcon ?? null)
-                          }
-                          isDark={isDark}
-                          compact
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <ColorByManager
+            field={settings.colorByField}
+            values={colorByInfo.values}
+            colorByMapping={colorByMapping}
+            colorOverrides={settings.colorFieldMap[settings.colorByField] ?? {}}
+            iconOverrides={settings.iconFieldMap?.[settings.colorByField] ?? {}}
+            palette={settings.palette}
+            theme={settings.theme}
+            isDark={isDark}
+            popoverCls={popoverCls}
+            activeBtnCls={activeBtnCls}
+            menuState={
+              openMenu === 'color-val'
+                ? 'single'
+                : openMenu === 'color-manager'
+                  ? 'dropdown'
+                  : openMenu === 'color-modal'
+                    ? 'modal'
+                    : 'none'
+            }
+            onMenuStateChange={(next: ColorMenuState) => {
+              if (next === 'single') setOpenMenu('color-val');
+              else if (next === 'dropdown') setOpenMenu('color-manager');
+              else if (next === 'modal') setOpenMenu('color-modal');
+              else setOpenMenu('none');
+            }}
+            onSetFieldValueColor={setFieldValueColor}
+            onSetFieldValueIcon={setFieldValueIcon}
+            onClearFieldOverrides={clearFieldStyleOverrides}
+          />
         )}
       </div>
     </div>
