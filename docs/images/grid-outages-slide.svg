@@ -1,0 +1,343 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-label="90-Day Regional Transmission &amp; Generation Outage Plan">
+<defs>
+<style>
+    .pg-root { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif; }
+    .pg-num { font-variant-numeric: tabular-nums; }
+  </style>
+<clipPath id="pg-chart-clip"><rect x="18" y="66" width="1564" height="786" rx="0" ry="0"/></clipPath>
+<clipPath id="pg-timeline-clip"><rect x="597" y="118" width="985" height="734"/></clipPath>
+</defs>
+<g class="pg-root">
+<rect x="0.5" y="0.5" width="1599" height="899" rx="0" ry="0" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+<text x="18" y="35" fill="#111827" font-size="17.5" font-weight="650" letter-spacing="-0.02em">90-Day Regional Transmission &amp; Generation Outage Plan</text>
+<text x="18" y="52" fill="#4B5563" font-size="11.5" font-weight="400">40 Outages · Bulk 500kV/345kV/230kV, Generation Fleet, Small Projects &amp; Condition Repairs</text>
+<rect x="1511" y="22" width="71" height="22" rx="0" fill="#FAFBFD" stroke="#E5E7EB" stroke-width="1"/>
+<text x="1546.5" y="36.5" text-anchor="middle" fill="#4B5563" font-size="10.5" font-weight="600" class="pg-num">Slide 1 / 3</text>
+<g clip-path="url(#pg-chart-clip)">
+<rect x="18" y="66" width="1564" height="786" fill="#FFFFFF"/>
+<rect x="18" y="66" width="1564" height="52" fill="#FAFBFD"/>
+<text x="32" y="106" fill="#8B95A5" font-size="10" font-weight="600" letter-spacing="0.06em">WORKSTREAM / TASK</text>
+<line x1="273" y1="66" x2="273" y2="852" stroke="#EEF0F4" stroke-width="1"/>
+<text x="280" y="106" fill="#8B95A5" font-size="9.5" font-weight="600" letter-spacing="0.05em">VOLTAGE</text>
+<line x1="341" y1="66" x2="341" y2="852" stroke="#EEF0F4" stroke-width="1"/>
+<text x="348" y="106" fill="#8B95A5" font-size="9.5" font-weight="600" letter-spacing="0.05em">MW</text>
+<line x1="409" y1="66" x2="409" y2="852" stroke="#EEF0F4" stroke-width="1"/>
+<text x="416" y="106" fill="#8B95A5" font-size="9.5" font-weight="600" letter-spacing="0.05em">STATUS</text>
+<line x1="477" y1="66" x2="477" y2="852" stroke="#EEF0F4" stroke-width="1"/>
+<text x="484" y="106" fill="#8B95A5" font-size="9.5" font-weight="600" letter-spacing="0.05em">WORKTYPE</text>
+<line x1="545" y1="66" x2="545" y2="852" stroke="#EEF0F4" stroke-width="1"/>
+<text x="588" y="106" text-anchor="end" fill="#8B95A5" font-size="9.5" font-weight="600" letter-spacing="0.05em">START</text>
+<rect x="18" y="118" width="1564" height="33" fill="#FAFBFD"/>
+<line x1="18" y1="151" x2="1582" y2="151" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="184" x2="1582" y2="184" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="217" x2="1582" y2="217" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="250" x2="1582" y2="250" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="283" x2="1582" y2="283" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="316" x2="1582" y2="316" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="349" x2="1582" y2="349" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="382" x2="1582" y2="382" stroke="#EEF0F4" stroke-width="1"/>
+<rect x="18" y="382" width="1564" height="33" fill="#FAFBFD"/>
+<line x1="18" y1="415" x2="1582" y2="415" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="448" x2="1582" y2="448" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="481" x2="1582" y2="481" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="514" x2="1582" y2="514" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="547" x2="1582" y2="547" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="580" x2="1582" y2="580" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="613" x2="1582" y2="613" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="646" x2="1582" y2="646" stroke="#EEF0F4" stroke-width="1"/>
+<line x1="18" y1="679" x2="1582" y2="679" stroke="#EEF0F4" stroke-width="1"/>
+<rect x="641.2696629213483" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="718.7415730337078" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="796.2134831460673" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="873.685393258427" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="951.1573033707865" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="1028.629213483146" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="1106.1011235955057" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="1183.5730337078653" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="1261.0449438202247" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="1338.5168539325841" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="1415.9887640449438" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="1493.4606741573034" y="118" width="22.134831460674157" height="734" fill="#F5F6F9" opacity="0.85"/>
+<rect x="1570.932584269663" y="118" width="11.067415730337078" height="734" fill="#F5F6F9" opacity="0.85"/>
+<line x1="597" y1="118" x2="597" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="663.4044943820224" y1="118" x2="663.4044943820224" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="740.8764044943821" y1="118" x2="740.8764044943821" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="818.3483146067415" y1="118" x2="818.3483146067415" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="895.8202247191011" y1="118" x2="895.8202247191011" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="973.2921348314607" y1="118" x2="973.2921348314607" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="1050.7640449438202" y1="118" x2="1050.7640449438202" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="1128.2359550561798" y1="118" x2="1128.2359550561798" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="1205.7078651685392" y1="118" x2="1205.7078651685392" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="1283.1797752808989" y1="118" x2="1283.1797752808989" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="1360.6516853932585" y1="118" x2="1360.6516853932585" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="1438.123595505618" y1="118" x2="1438.123595505618" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<line x1="1515.5955056179776" y1="118" x2="1515.5955056179776" y2="852" stroke="#E2E6EE" stroke-width="1"/>
+<text x="607" y="82" fill="#4B5563" font-size="11" font-weight="600" class="pg-num">December 2026</text>
+<line x1="940.0898876404494" y1="66" x2="940.0898876404494" y2="90" stroke="#E5E7EB" stroke-width="1"/>
+<text x="950.0898876404494" y="82" fill="#4B5563" font-size="11" font-weight="600" class="pg-num">January 2027</text>
+<line x1="1283.1797752808989" y1="66" x2="1283.1797752808989" y2="90" stroke="#E5E7EB" stroke-width="1"/>
+<text x="1293.1797752808989" y="82" fill="#4B5563" font-size="11" font-weight="600" class="pg-num">February 2027</text>
+<line x1="597" y1="90" x2="1582" y2="90" stroke="#EEF0F4" stroke-width="1"/>
+<text x="630.2022471910112" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Nov 30</text>
+<line x1="663.4044943820224" y1="90" x2="663.4044943820224" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="702.1404494382023" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Dec 7</text>
+<line x1="740.8764044943821" y1="90" x2="740.8764044943821" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="779.6123595505619" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Dec 14</text>
+<line x1="818.3483146067415" y1="90" x2="818.3483146067415" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="857.0842696629213" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Dec 21</text>
+<line x1="895.8202247191011" y1="90" x2="895.8202247191011" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="934.556179775281" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Dec 28</text>
+<line x1="973.2921348314607" y1="90" x2="973.2921348314607" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="1012.0280898876405" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Jan 4</text>
+<line x1="1050.7640449438202" y1="90" x2="1050.7640449438202" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="1089.5" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Jan 11</text>
+<line x1="1128.2359550561798" y1="90" x2="1128.2359550561798" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="1166.9719101123596" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Jan 18</text>
+<line x1="1205.7078651685392" y1="90" x2="1205.7078651685392" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="1244.443820224719" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Jan 25</text>
+<line x1="1283.1797752808989" y1="90" x2="1283.1797752808989" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="1321.9157303370787" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Feb 1</text>
+<line x1="1360.6516853932585" y1="90" x2="1360.6516853932585" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="1399.3876404494383" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Feb 8</text>
+<line x1="1438.123595505618" y1="90" x2="1438.123595505618" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="1476.8595505617977" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Feb 15</text>
+<line x1="1515.5955056179776" y1="90" x2="1515.5955056179776" y2="118" stroke="#EEF0F4" stroke-width="1"/>
+<text x="1548.797752808989" y="108" text-anchor="middle" fill="#8B95A5" font-size="10" font-weight="500" class="pg-num">Feb 22</text>
+<rect x="28" y="125.5" width="18" height="18" rx="0" fill="#EEF2FF"/>
+<g transform="translate(31.0 128.5) scale(0.5)" fill="none" stroke="#6366F1" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></g>
+<text x="51" y="138.41" fill="#111827" font-size="12" font-weight="650">North 500kV Bulk Corridor</text>
+<line x1="34" y1="151" x2="34" y2="184" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 161.5) scale(0.5)" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="60" y="171.41" fill="#111827" font-size="11.5" font-weight="500">Line 5001 IR Hot-Spot Jumper Cla…</text>
+<text x="589" y="170.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 2</text>
+<text x="280" y="170.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">500 kV</text>
+<text x="348" y="170.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="159" width="60" height="17" rx="0" fill="#ECFDF5"/>
+<g transform="translate(417.0 162.5) scale(0.4167)" fill="none" stroke="#065F46" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="432" y="170.9" fill="#065F46" font-size="10" font-weight="600" class="pg-num">Approv…</text>
+<text x="484" y="170.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Condition…</text>
+<line x1="34" y1="184" x2="34" y2="217" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 194.5) scale(0.5)" fill="none" stroke="#E11D48" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></g>
+<text x="60" y="204.41" fill="#111827" font-size="11.5" font-weight="500">Redwood Sub Breaker 512 SF6 Lea…</text>
+<text x="589" y="203.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 10</text>
+<text x="280" y="203.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">500 kV</text>
+<text x="348" y="203.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="192" width="58" height="17" rx="0" fill="#FFF1F2"/>
+<g transform="translate(417.0 195.5) scale(0.4167)" fill="none" stroke="#9F1239" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></g>
+<text x="432" y="203.9" fill="#9F1239" font-size="10" font-weight="600" class="pg-num">Forced</text>
+<text x="484" y="203.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Condition…</text>
+<line x1="34" y1="217" x2="34" y2="250" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 227.5) scale(0.5)" fill="none" stroke="#6366F1" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="60" y="237.41" fill="#111827" font-size="11.5" font-weight="500">Autotransformer Bank AT-1 Bushi…</text>
+<text x="589" y="236.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 17</text>
+<text x="280" y="236.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">500 kV</text>
+<text x="348" y="236.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="225" width="60" height="17" rx="0" fill="#EEF2FF"/>
+<g transform="translate(417.0 228.5) scale(0.4167)" fill="none" stroke="#3730A3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="432" y="236.9" fill="#3730A3" font-size="10" font-weight="600" class="pg-num">Pendin…</text>
+<text x="484" y="236.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Major Ov…</text>
+<line x1="34" y1="250" x2="34" y2="283" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 260.5) scale(0.5)" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="60" y="270.41" fill="#111827" font-size="11.5" font-weight="500">Line 5004 Shunt Reactor R2 Coolin…</text>
+<text x="589" y="269.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 19</text>
+<text x="280" y="269.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">500 kV</text>
+<text x="348" y="269.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="258" width="60" height="17" rx="0" fill="#ECFDF5"/>
+<g transform="translate(417.0 261.5) scale(0.4167)" fill="none" stroke="#065F46" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="432" y="269.9" fill="#065F46" font-size="10" font-weight="600" class="pg-num">Approv…</text>
+<text x="484" y="269.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Small Pro…</text>
+<line x1="34" y1="283" x2="34" y2="316" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 293.5) scale(0.5)" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="60" y="303.41" fill="#111827" font-size="11.5" font-weight="500">North Tie 500kV Bus 1 Annual Rela…</text>
+<text x="589" y="302.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Jan 12</text>
+<text x="280" y="302.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">500 kV</text>
+<text x="348" y="302.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="291" width="60" height="17" rx="0" fill="#ECFDF5"/>
+<g transform="translate(417.0 294.5) scale(0.4167)" fill="none" stroke="#065F46" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="432" y="302.9" fill="#065F46" font-size="10" font-weight="600" class="pg-num">Approv…</text>
+<text x="484" y="302.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Maintena…</text>
+<line x1="34" y1="316" x2="34" y2="349" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 326.5) scale(0.5)" fill="none" stroke="#6366F1" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="60" y="336.41" fill="#111827" font-size="11.5" font-weight="500">Line 5002 OPGW Splice &amp; Broken D…</text>
+<text x="589" y="335.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Jan 22</text>
+<text x="280" y="335.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">500 kV</text>
+<text x="348" y="335.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="324" width="60" height="17" rx="0" fill="#EEF2FF"/>
+<g transform="translate(417.0 327.5) scale(0.4167)" fill="none" stroke="#3730A3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="432" y="335.9" fill="#3730A3" font-size="10" font-weight="600" class="pg-num">Pendin…</text>
+<text x="484" y="335.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Condition…</text>
+<line x1="34" y1="349" x2="34" y2="382" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 359.5) scale(0.5)" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></g>
+<text x="60" y="369.41" fill="#111827" font-size="11.5" font-weight="500">Summit 500kV SVC Thyristor Valv…</text>
+<text x="589" y="368.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Feb 2</text>
+<text x="280" y="368.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">500 kV</text>
+<text x="348" y="368.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="357" width="60" height="17" rx="0" fill="#F0FDFA"/>
+<g transform="translate(417.0 360.5) scale(0.4167)" fill="none" stroke="#115E59" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></g>
+<text x="432" y="368.9" fill="#115E59" font-size="10" font-weight="600" class="pg-num">Planned</text>
+<text x="484" y="368.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Maintena…</text>
+<rect x="28" y="389.5" width="18" height="18" rx="0" fill="#F0FDFA"/>
+<g transform="translate(31.0 392.5) scale(0.5)" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></g>
+<text x="51" y="402.41" fill="#111827" font-size="12" font-weight="650">Central 345kV Loop &amp; Substations</text>
+<line x1="34" y1="415" x2="34" y2="448" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 425.5) scale(0.5)" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="60" y="435.41" fill="#111827" font-size="11.5" font-weight="500">Line 3401 Differential Relay Firm…</text>
+<text x="589" y="434.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 4</text>
+<text x="280" y="434.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">345 kV</text>
+<text x="348" y="434.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="423" width="60" height="17" rx="0" fill="#ECFDF5"/>
+<g transform="translate(417.0 426.5) scale(0.4167)" fill="none" stroke="#065F46" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="432" y="434.9" fill="#065F46" font-size="10" font-weight="600" class="pg-num">Approv…</text>
+<text x="484" y="434.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Small Pro…</text>
+<line x1="34" y1="448" x2="34" y2="481" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 458.5) scale(0.5)" fill="none" stroke="#E11D48" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></g>
+<text x="60" y="468.41" fill="#111827" font-size="11.5" font-weight="500">Metro East Ring Bus Breaker 308…</text>
+<text x="589" y="467.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 11</text>
+<text x="280" y="467.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">345 kV</text>
+<text x="348" y="467.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="456" width="58" height="17" rx="0" fill="#FFF1F2"/>
+<g transform="translate(417.0 459.5) scale(0.4167)" fill="none" stroke="#9F1239" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></g>
+<text x="432" y="467.9" fill="#9F1239" font-size="10" font-weight="600" class="pg-num">Forced</text>
+<text x="484" y="467.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Condition…</text>
+<line x1="34" y1="481" x2="34" y2="514" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 491.5) scale(0.5)" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="60" y="501.41" fill="#111827" font-size="11.5" font-weight="500">Line 3412 Dead-End Structure Rec…</text>
+<text x="589" y="500.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 18</text>
+<text x="280" y="500.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">345 kV</text>
+<text x="348" y="500.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="489" width="60" height="17" rx="0" fill="#ECFDF5"/>
+<g transform="translate(417.0 492.5) scale(0.4167)" fill="none" stroke="#065F46" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="432" y="500.9" fill="#065F46" font-size="10" font-weight="600" class="pg-num">Approv…</text>
+<text x="484" y="500.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Major Ov…</text>
+<line x1="34" y1="514" x2="34" y2="547" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 524.5) scale(0.5)" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="60" y="534.41" fill="#111827" font-size="11.5" font-weight="500">Central Hub Cap Bank C3 Blown Fu…</text>
+<text x="589" y="533.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 21</text>
+<text x="280" y="533.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">345 kV</text>
+<text x="348" y="533.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="522" width="60" height="17" rx="0" fill="#ECFDF5"/>
+<g transform="translate(417.0 525.5) scale(0.4167)" fill="none" stroke="#065F46" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="432" y="533.9" fill="#065F46" font-size="10" font-weight="600" class="pg-num">Approv…</text>
+<text x="484" y="533.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Condition…</text>
+<line x1="34" y1="547" x2="34" y2="580" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 557.5) scale(0.5)" fill="none" stroke="#6366F1" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="60" y="567.41" fill="#111827" font-size="11.5" font-weight="500">Prairie Sub Transformer T4 LTC…</text>
+<text x="589" y="566.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Dec 23</text>
+<text x="280" y="566.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">345 kV</text>
+<text x="348" y="566.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="555" width="60" height="17" rx="0" fill="#EEF2FF"/>
+<g transform="translate(417.0 558.5) scale(0.4167)" fill="none" stroke="#3730A3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="432" y="566.9" fill="#3730A3" font-size="10" font-weight="600" class="pg-num">Pendin…</text>
+<text x="484" y="566.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Maintena…</text>
+<line x1="34" y1="580" x2="34" y2="613" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 590.5) scale(0.5)" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="60" y="600.41" fill="#111827" font-size="11.5" font-weight="500">Line 3418 Phase Shifter PST-1 Oil…</text>
+<text x="589" y="599.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Jan 14</text>
+<text x="280" y="599.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">345 kV</text>
+<text x="348" y="599.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="588" width="60" height="17" rx="0" fill="#ECFDF5"/>
+<g transform="translate(417.0 591.5) scale(0.4167)" fill="none" stroke="#065F46" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="432" y="599.9" fill="#065F46" font-size="10" font-weight="600" class="pg-num">Approv…</text>
+<text x="484" y="599.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Maintena…</text>
+<line x1="34" y1="613" x2="34" y2="646" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 623.5) scale(0.5)" fill="none" stroke="#6366F1" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="60" y="633.41" fill="#111827" font-size="11.5" font-weight="500">Line 3425 Highway Crossing Pole R…</text>
+<text x="589" y="632.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Jan 25</text>
+<text x="280" y="632.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">345 kV</text>
+<text x="348" y="632.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="621" width="60" height="17" rx="0" fill="#EEF2FF"/>
+<g transform="translate(417.0 624.5) scale(0.4167)" fill="none" stroke="#3730A3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="432" y="632.9" fill="#3730A3" font-size="10" font-weight="600" class="pg-num">Pendin…</text>
+<text x="484" y="632.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Small Pro…</text>
+<line x1="34" y1="646" x2="34" y2="679" stroke="#EEF0F4" stroke-width="1"/>
+<g transform="translate(43.0 656.5) scale(0.5)" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></g>
+<text x="60" y="666.41" fill="#111827" font-size="11.5" font-weight="500">Metro West Bus 2 Arrester &amp; CT…</text>
+<text x="589" y="665.9" text-anchor="end" fill="#8B95A5" font-size="10" class="pg-num">Feb 15</text>
+<text x="280" y="665.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">345 kV</text>
+<text x="348" y="665.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">—</text>
+<rect x="413" y="654" width="60" height="17" rx="0" fill="#F0FDFA"/>
+<g transform="translate(417.0 657.5) scale(0.4167)" fill="none" stroke="#115E59" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></g>
+<text x="432" y="665.9" fill="#115E59" font-size="10" font-weight="600" class="pg-num">Planned</text>
+<text x="484" y="665.9" fill="#4B5563" font-size="10" font-weight="500" class="pg-num">Maintena…</text>
+<g clip-path="url(#pg-timeline-clip)">
+<g transform="translate(597 118)" class="pg-dependencies">
+<path d="M 133.8 82.5 L 143.8 82.5 Q 149.8 82.5 149.8 88.5 L 149.8 109.5 Q 149.8 115.5 155.8 115.5 L 171.6 115.5" fill="none" stroke="#94A3B8" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.86"/>
+<path d="M 170.6 112.3 L 176.1 115.5 L 170.6 118.7 Z" fill="#94A3B8" opacity="0.9"/>
+<path d="M 620.8 214.5 L 630.8 214.5 Q 636.8 214.5 636.8 220.5 L 636.8 241.5 Q 636.8 247.5 642.8 247.5 L 691.7 247.5" fill="none" stroke="#94A3B8" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.86"/>
+<path d="M 690.7 244.3 L 696.2 247.5 L 690.7 250.7 Z" fill="#94A3B8" opacity="0.9"/>
+<path d="M 133.8 346.5 L 143.8 346.5 Q 149.8 346.5 149.8 352.5 L 149.8 373.5 Q 149.8 379.5 155.8 379.5 L 182.6 379.5" fill="none" stroke="#94A3B8" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.86"/>
+<path d="M 181.6 376.3 L 187.1 379.5 L 181.6 382.7 Z" fill="#94A3B8" opacity="0.9"/>
+<path d="M 720.4 511.5 L 730.4 511.5 Q 736.4 511.5 736.4 517.5 L 736.4 538.5 Q 736.4 544.5 742.4 544.5 L 835.6 544.5" fill="none" stroke="#94A3B8" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" opacity="0.86"/>
+<path d="M 834.6 541.3 L 840.1 544.5 L 834.6 547.7 Z" fill="#94A3B8" opacity="0.9"/>
+</g>
+<path d="M 608.0674157303371 130.5 H 1404.9213483146068 V 143.5 L 1400.9213483146068 138.5 H 612.0674157303371 L 608.0674157303371 143.5 Z" fill="#4F46E5" opacity="0.28"/>
+<rect x="608.0674157303371" y="130.5" width="796.8539325842696" height="8" rx="0" fill="#4F46E5" opacity="0.88"/>
+<rect x="608.0674157303371" y="157.5" width="22.134831460674157" height="20" rx="0" ry="0" fill="#059669" opacity="0.96"/>
+<rect x="608.5674157303371" y="158" width="21.134831460674157" height="19" rx="0" ry="0" fill="none" stroke="#047857" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(613.6 162.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<rect x="696.6067415730337" y="190.5" width="33.20224719101124" height="20" rx="0" ry="0" fill="#E11D48" opacity="0.96"/>
+<rect x="697.1067415730337" y="191" width="32.20224719101124" height="19" rx="0" ry="0" fill="none" stroke="#BE123C" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(707.7 195.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></g>
+<rect x="774.0786516853932" y="223.5" width="132.80898876404495" height="20" rx="0" ry="0" fill="#6366F1" opacity="0.96"/>
+<rect x="774.5786516853932" y="224" width="131.80898876404495" height="19" rx="0" ry="0" fill="none" stroke="#4F46E5" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(835.0 228.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<rect x="796.2134831460673" y="256.5" width="44.26966292134831" height="20" rx="0" ry="0" fill="#059669" opacity="0.96"/>
+<rect x="796.7134831460673" y="257" width="43.26966292134831" height="19" rx="0" ry="0" fill="none" stroke="#047857" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(812.8 261.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<rect x="1061.8314606741574" y="289.5" width="33.20224719101124" height="20" rx="0" ry="0" fill="#059669" opacity="0.96"/>
+<rect x="1062.3314606741574" y="290" width="32.20224719101124" height="19" rx="0" ry="0" fill="none" stroke="#047857" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(1072.9 294.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<rect x="1172.5056179775281" y="322.5" width="44.26966292134831" height="20" rx="0" ry="0" fill="#6366F1" opacity="0.96"/>
+<rect x="1173.0056179775281" y="323" width="43.26966292134831" height="19" rx="0" ry="0" fill="none" stroke="#4F46E5" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(1189.1 327.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<rect x="1294.2471910112358" y="355.5" width="110.67415730337078" height="20" rx="0" ry="0" fill="#0D9488" opacity="0.96"/>
+<rect x="1294.7471910112358" y="356" width="109.67415730337078" height="19" rx="0" ry="0" fill="none" stroke="#0F766E" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(1344.1 360.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></g>
+<path d="M 630.2022471910112 394.5 H 1482.3932584269662 V 407.5 L 1478.3932584269662 402.5 H 634.2022471910112 L 630.2022471910112 407.5 Z" fill="#0F766E" opacity="0.28"/>
+<rect x="630.2022471910112" y="394.5" width="852.191011235955" height="8" rx="0" fill="#0F766E" opacity="0.88"/>
+<rect x="630.2022471910112" y="421.5" width="22.134831460674157" height="20" rx="0" ry="0" fill="#059669" opacity="0.96"/>
+<rect x="630.7022471910112" y="422" width="21.134831460674157" height="19" rx="0" ry="0" fill="none" stroke="#047857" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(635.8 426.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<rect x="707.6741573033707" y="454.5" width="22.134831460674157" height="20" rx="0" ry="0" fill="#E11D48" opacity="0.96"/>
+<rect x="708.1741573033707" y="455" width="21.134831460674157" height="19" rx="0" ry="0" fill="none" stroke="#BE123C" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(713.2 459.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></g>
+<rect x="785.1460674157304" y="487.5" width="166.01123595505618" height="20" rx="0" ry="0" fill="#059669" opacity="0.96"/>
+<rect x="785.6460674157304" y="488" width="165.01123595505618" height="19" rx="0" ry="0" fill="none" stroke="#047857" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(862.7 492.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<rect x="818.3483146067415" y="520.5" width="11.067415730337078" height="20" rx="0" ry="0" fill="#059669" opacity="0.96"/>
+<rect x="818.8483146067415" y="521" width="10.067415730337078" height="19" rx="0" ry="0" fill="none" stroke="#047857" stroke-opacity="0.35" stroke-width="1"/>
+<rect x="840.4831460674158" y="553.5" width="55.33707865168539" height="20" rx="0" ry="0" fill="#6366F1" opacity="0.96"/>
+<rect x="840.9831460674158" y="554" width="54.33707865168539" height="19" rx="0" ry="0" fill="none" stroke="#4F46E5" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(862.7 558.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<rect x="1083.9662921348315" y="586.5" width="77.47191011235955" height="20" rx="0" ry="0" fill="#059669" opacity="0.96"/>
+<rect x="1084.4662921348315" y="587" width="76.47191011235955" height="19" rx="0" ry="0" fill="none" stroke="#047857" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(1117.2 591.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<rect x="1205.7078651685392" y="619.5" width="110.67415730337078" height="20" rx="0" ry="0" fill="#6366F1" opacity="0.96"/>
+<rect x="1206.2078651685392" y="620" width="109.67415730337078" height="19" rx="0" ry="0" fill="none" stroke="#4F46E5" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(1255.5 624.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<rect x="1438.123595505618" y="652.5" width="44.26966292134831" height="20" rx="0" ry="0" fill="#0D9488" opacity="0.96"/>
+<rect x="1438.623595505618" y="653" width="43.26966292134831" height="19" rx="0" ry="0" fill="none" stroke="#0F766E" stroke-opacity="0.35" stroke-width="1"/>
+<g transform="translate(1454.8 657.0) scale(0.4583)" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></g>
+</g>
+<line x1="691.0730337078652" y1="118" x2="691.0730337078652" y2="852" stroke="#E11D48" stroke-width="1.5" stroke-dasharray="4 3"/>
+<rect x="669.0730337078652" y="102" width="44" height="16" rx="0" fill="#FFE4E6"/>
+<text x="691.0730337078652" y="113" text-anchor="middle" fill="#BE123C" font-size="9.5" font-weight="700">TODAY</text>
+<line x1="18" y1="118" x2="1582" y2="118" stroke="#E5E7EB" stroke-width="1"/>
+<line x1="597" y1="66" x2="597" y2="852" stroke="#E5E7EB" stroke-width="1"/>
+</g>
+<rect x="18.5" y="66.5" width="1563" height="785" rx="0" ry="0" fill="none" stroke="#E5E7EB" stroke-width="1"/>
+<text x="22" y="872" fill="#8B95A5" font-size="11" font-weight="650">Status:</text>
+<g transform="translate(77.0 862.0) scale(0.5)" fill="none" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
+<text x="93" y="872" fill="#4B5563" font-size="11.5" font-weight="500">Approved</text>
+<g transform="translate(164.0 862.0) scale(0.5)" fill="none" stroke="#E11D48" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></g>
+<text x="180" y="872" fill="#4B5563" font-size="11.5" font-weight="500">Forced</text>
+<g transform="translate(239.0 862.0) scale(0.5)" fill="none" stroke="#6366F1" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></g>
+<text x="255" y="872" fill="#4B5563" font-size="11.5" font-weight="500">Pending ISO</text>
+<g transform="translate(341.0 862.0) scale(0.5)" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></g>
+<text x="357" y="872" fill="#4B5563" font-size="11.5" font-weight="500">Planned</text>
+<g transform="translate(419.0 862.0) scale(0.5)" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></g>
+<text x="435" y="872" fill="#4B5563" font-size="11.5" font-weight="500">Derate</text>
+<rect x="496" y="864" width="7" height="7" rx="0" fill="#8B95A5" transform="rotate(45 499.5 867.5)"/>
+<text x="510" y="872" fill="#8B95A5" font-size="11.5" font-weight="500">Milestone</text>
+</g>
+</svg>

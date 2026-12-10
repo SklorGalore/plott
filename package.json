@@ -1,8 +1,23 @@
 {
   "name": "p-gantt",
-  "private": true,
   "version": "0.1.0",
+  "private": true,
+  "description": "Local-first editorial Gantt chart studio with dependency arrows, arbitrary metadata columns, Lucide charms, YAML/JSON/CSV import, and PowerPoint/report SVG & PNG export.",
+  "license": "MIT",
   "type": "module",
+  "keywords": [
+    "gantt",
+    "gantt-chart",
+    "roadmap",
+    "schedule",
+    "outage-planning",
+    "svg",
+    "react",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

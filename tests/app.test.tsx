@@ -9,7 +9,7 @@ describe('App UI integration', () => {
     }
   });
 
-  it('supports Phase 1-3 workflows: zoom, custom hex, dependencies, CSV metadata columns, filtering, and color-by-field', () => {
+  it('supports full studio workflows: zoom, custom colors, Lucide charms, dependencies, metadata columns, sorting, filtering, CSV import, and export', () => {
     render(<App />);
 
     // Default project title renders
