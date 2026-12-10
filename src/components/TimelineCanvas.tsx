@@ -1,10 +1,13 @@
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { SvgCharm } from '@/components/CharmIcon';
 import {
   addDays,
   diffDays,
+  epochDayToIso,
   formatDateRange,
   formatShortDate,
+  formatShortDateWithYear,
   type AxisTick,
 } from '@/core/dates';
 import {
@@ -126,11 +129,193 @@ export const TimelineCanvas = memo(function TimelineCanvas({
 
   const headerScrollRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const scrubberTrackRef = useRef<HTMLDivElement>(null);
 
   const [viewport, setViewport] = useState({ width: 1200, height: 800 });
   const [scrollLeft, setScrollLeft] = useState(0);
+  const [isPanning, setIsPanning] = useState(false);
+  const [spacePressed, setSpacePressed] = useState(false);
+  const spacePressedRef = useRef(false);
+  const didPanRef = useRef(false);
   const pendingScrollLeftRef = useRef(0);
   const scrollLeftRafRef = useRef<number | null>(null);
+
+  const setHorizontalScroll = useCallback(
+    (nextLeft: number) => {
+      const el = scrollRef.current;
+      const maxLeft = Math.max(0, layout.timelineWidth - viewport.width);
+      const clamped = Math.max(0, Math.min(maxLeft, nextLeft));
+      if (el) {
+        el.scrollLeft = clamped;
+      }
+      if (headerScrollRef.current) {
+        headerScrollRef.current.scrollLeft = clamped;
+      }
+      pendingScrollLeftRef.current = clamped;
+      setScrollLeft(clamped);
+    },
+    [scrollRef, layout.timelineWidth, viewport.width],
+  );
+
+  // Space-to-pan hand tool & Left/Right arrow horizontal panning
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null): boolean => {
+      const el = target as HTMLElement | null;
+      return Boolean(
+        el &&
+          (el.tagName === 'INPUT' ||
+            el.tagName === 'TEXTAREA' ||
+            el.tagName === 'SELECT' ||
+            el.isContentEditable),
+      );
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        if (!spacePressedRef.current) {
+          spacePressedRef.current = true;
+          setSpacePressed(true);
+        }
+        return;
+      }
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const el = scrollRef.current;
+        if (!el) return;
+        e.preventDefault();
+        const step = Math.max(120, Math.round(viewport.width * (e.shiftKey ? 0.85 : 0.25)));
+        const delta = e.key === 'ArrowRight' ? step : -step;
+        setHorizontalScroll(el.scrollLeft + delta);
+      }
+    };
+
+    const releaseSpace = () => {
+      if (spacePressedRef.current) {
+        spacePressedRef.current = false;
+        setSpacePressed(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', releaseSpace);
+    window.addEventListener('blur', releaseSpace);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', releaseSpace);
+      window.removeEventListener('blur', releaseSpace);
+    };
+  }, [scrollRef, viewport.width, setHorizontalScroll]);
+
+  // Non-passive wheel listeners: Shift+Wheel on body AND plain Wheel on time axis header pan horizontally
+  useEffect(() => {
+    const bodyEl = scrollRef.current;
+    const headerEl = headerScrollRef.current;
+
+    const onBodyWheel = (e: WheelEvent) => {
+      if (!bodyEl) return;
+      if (e.shiftKey && Math.abs(e.deltaY) > 0 && Math.abs(e.deltaX) === 0) {
+        e.preventDefault();
+        setHorizontalScroll(bodyEl.scrollLeft + e.deltaY);
+      }
+    };
+
+    const onHeaderWheel = (e: WheelEvent) => {
+      if (!bodyEl) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (delta !== 0) {
+        e.preventDefault();
+        setHorizontalScroll(bodyEl.scrollLeft + delta);
+      }
+    };
+
+    bodyEl?.addEventListener('wheel', onBodyWheel, { passive: false });
+    headerEl?.addEventListener('wheel', onHeaderWheel, { passive: false });
+    return () => {
+      bodyEl?.removeEventListener('wheel', onBodyWheel);
+      headerEl?.removeEventListener('wheel', onHeaderWheel);
+    };
+  }, [scrollRef, setHorizontalScroll]);
+
+  const startCanvasPan = (e: React.PointerEvent, allowVertical: boolean) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (e.button === 1) e.preventDefault();
+    const originX = e.clientX;
+    const originY = e.clientY;
+    const originScrollLeft = el.scrollLeft;
+    const originScrollTop = el.scrollTop;
+    let moved = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - originX;
+      const dy = allowVertical ? ev.clientY - originY : 0;
+      if (!moved && Math.hypot(dx, dy) >= 3) {
+        moved = true;
+        didPanRef.current = true;
+        setIsPanning(true);
+      }
+      if (!moved) return;
+      const maxLeft = Math.max(0, layout.timelineWidth - viewport.width);
+      const nextLeft = Math.max(0, Math.min(maxLeft, originScrollLeft - dx));
+      el.scrollLeft = nextLeft;
+      if (headerScrollRef.current) headerScrollRef.current.scrollLeft = nextLeft;
+      pendingScrollLeftRef.current = nextLeft;
+      setScrollLeft(nextLeft);
+
+      if (allowVertical) {
+        const nextTop = Math.max(0, originScrollTop - dy);
+        el.scrollTop = nextTop;
+        onScroll();
+      }
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setIsPanning(false);
+      if (moved) {
+        window.setTimeout(() => {
+          didPanRef.current = false;
+        }, 0);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
+  const handleScrubberPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const track = scrubberTrackRef.current;
+    if (!track) return;
+    e.preventDefault();
+    const maxLeft = Math.max(0, layout.timelineWidth - viewport.width);
+    if (maxLeft <= 0) return;
+
+    const scrubToClientX = (clientX: number) => {
+      const rect = track.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const targetCenterPx = ratio * layout.timelineWidth;
+      setHorizontalScroll(targetCenterPx - viewport.width / 2);
+    };
+
+    scrubToClientX(e.clientX);
+    setIsPanning(true);
+
+    const onMove = (ev: PointerEvent) => scrubToClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setIsPanning(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -538,10 +723,14 @@ export const TimelineCanvas = memo(function TimelineCanvas({
       className="flex-1 flex flex-col min-w-0 overflow-hidden select-none relative"
       style={{ backgroundColor: theme.cardBg }}
     >
-      {/* Sticky Time Axis Header (horizontally virtualized via viewport-sized SVG) */}
+      {/* Sticky Time Axis Header (horizontally virtualized + drag/wheel to pan) */}
       <div
         ref={headerScrollRef}
-        className="shrink-0 overflow-hidden border-b"
+        onPointerDown={(e) => {
+          if (e.button === 0 || e.button === 1) startCanvasPan(e, false);
+        }}
+        title="Drag or scroll wheel here to pan timeline"
+        className={`shrink-0 overflow-hidden border-b ${isPanning ? 'cursor-grabbing' : 'cursor-grab'}`}
         style={{
           height: layout.headerHeight,
           backgroundColor: theme.headerBg,
@@ -691,12 +880,28 @@ export const TimelineCanvas = memo(function TimelineCanvas({
         </div>
       </div>
 
-      {/* Scrollable Timeline Canvas (2D virtualized viewport-sized SVG) */}
+      {/* Scrollable Timeline Canvas (2D virtualized viewport-sized SVG + grab-to-pan) */}
       <div
         ref={scrollRef}
         onScroll={handleBodyScroll}
-        onClick={() => selectItem(null)}
-        className="flex-1 overflow-auto relative"
+        onPointerDownCapture={(e) => {
+          if (e.button === 1 || (e.button === 0 && spacePressedRef.current)) {
+            e.stopPropagation();
+            startCanvasPan(e, true);
+          }
+        }}
+        onPointerDown={(e) => {
+          if (e.button === 0) {
+            startCanvasPan(e, true);
+          }
+        }}
+        onClick={() => {
+          if (didPanRef.current) return;
+          selectItem(null);
+        }}
+        className={`flex-1 overflow-auto relative ${
+          isPanning ? 'cursor-grabbing' : spacePressed ? 'cursor-grab' : ''
+        }`}
       >
         <div
           style={{
@@ -758,6 +963,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                   onMouseLeave={() => hoverStore.set(null)}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (didPanRef.current) return;
                     selectItem(geom.row.id);
                   }}
                 >
@@ -1223,6 +1429,152 @@ export const TimelineCanvas = memo(function TimelineCanvas({
           </svg>
         </div>
       </div>
+
+      {/* Bottom Timeline Pan Scrubber Bar (aligned with TaskSidebar footer) */}
+      {(() => {
+        const maxScrollLeft = Math.max(0, layout.timelineWidth - viewport.width);
+        const canPan = maxScrollLeft > 8;
+        const thumbWidthPct = Math.min(100, Math.max(4, (viewport.width / layout.timelineWidth) * 100));
+        const thumbLeftPct =
+          maxScrollLeft > 0 ? (clampedScrollLeft / maxScrollLeft) * (100 - thumbWidthPct) : 0;
+        const todayPct =
+          layout.todayX !== null
+            ? Math.max(0, Math.min(100, (layout.todayX / layout.timelineWidth) * 100))
+            : null;
+        const visStartDay = Math.floor(layout.startDay + clampedScrollLeft / layout.dayWidth);
+        const visEndDay = Math.min(
+          layout.endDay - 1,
+          Math.max(
+            visStartDay,
+            Math.floor(layout.startDay + (clampedScrollLeft + viewport.width) / layout.dayWidth),
+          ),
+        );
+        const fmtBound = layout.spansMultipleYears ? formatShortDateWithYear : formatShortDate;
+        const visWindowLabel = `${fmtBound(epochDayToIso(visStartDay))} – ${fmtBound(epochDayToIso(visEndDay))}`;
+
+        return (
+          <div
+            className="shrink-0 h-11 px-3 border-t flex items-center gap-2.5"
+            style={{
+              backgroundColor: theme.headerBg,
+              borderColor: theme.divider,
+            }}
+          >
+            <button
+              type="button"
+              disabled={!canPan || clampedScrollLeft <= 1}
+              aria-label="Pan timeline left"
+              title="Pan left (Shift+click to jump to start)"
+              onClick={(e) =>
+                setHorizontalScroll(
+                  e.shiftKey ? 0 : clampedScrollLeft - Math.round(viewport.width * 0.65),
+                )
+              }
+              className={`p-1 rounded-md border transition-colors shrink-0 ${
+                !canPan || clampedScrollLeft <= 1
+                  ? 'opacity-30 cursor-not-allowed border-transparent'
+                  : isDark
+                    ? 'border-[#252D3C] hover:bg-white/[0.07] text-zinc-300 cursor-pointer'
+                    : 'border-zinc-200 hover:bg-zinc-200/70 text-zinc-700 cursor-pointer'
+              }`}
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+
+            <span
+              className="text-[10.5px] tabular-nums shrink-0 opacity-65 hidden sm:inline"
+              style={{ color: theme.textMuted }}
+            >
+              {fmtBound(epochDayToIso(layout.startDay))}
+            </span>
+
+            {/* Interactive full-span scrubber track */}
+            <div
+              ref={scrubberTrackRef}
+              role="slider"
+              aria-label="Timeline horizontal pan scrubber"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(maxScrollLeft)}
+              aria-valuenow={Math.round(clampedScrollLeft)}
+              onPointerDown={handleScrubberPointerDown}
+              title="Click or drag to pan across the full timeline (or drag canvas / Shift+scroll / ← →)"
+              className={`flex-1 h-4 rounded-full relative overflow-hidden ${
+                canPan ? 'cursor-pointer' : 'opacity-50'
+              }`}
+              style={{
+                backgroundColor: isDark ? '#090B0E' : '#E5E7EB',
+              }}
+            >
+              {todayPct !== null && (
+                <span
+                  className="absolute top-0 bottom-0 w-0.5 pointer-events-none z-10"
+                  style={{
+                    left: `${todayPct}%`,
+                    backgroundColor: theme.todayLine,
+                    opacity: 0.75,
+                  }}
+                />
+              )}
+              <div
+                className={`absolute top-0.5 bottom-0.5 rounded-full transition-colors ${
+                  isPanning ? 'cursor-grabbing' : canPan ? 'cursor-grab' : ''
+                }`}
+                style={{
+                  left: `${thumbLeftPct}%`,
+                  width: `${thumbWidthPct}%`,
+                  minWidth: 28,
+                  backgroundColor: isDark
+                    ? isPanning
+                      ? '#818CF8'
+                      : '#475569'
+                    : isPanning
+                      ? '#4F46E5'
+                      : '#94A3B8',
+                }}
+              />
+            </div>
+
+            <span
+              className="text-[10.5px] tabular-nums shrink-0 opacity-65 hidden sm:inline"
+              style={{ color: theme.textMuted }}
+            >
+              {fmtBound(epochDayToIso(Math.max(layout.startDay, layout.endDay - 1)))}
+            </span>
+
+            <button
+              type="button"
+              disabled={!canPan || clampedScrollLeft >= maxScrollLeft - 1}
+              aria-label="Pan timeline right"
+              title="Pan right (Shift+click to jump to end)"
+              onClick={(e) =>
+                setHorizontalScroll(
+                  e.shiftKey ? maxScrollLeft : clampedScrollLeft + Math.round(viewport.width * 0.65),
+                )
+              }
+              className={`p-1 rounded-md border transition-colors shrink-0 ${
+                !canPan || clampedScrollLeft >= maxScrollLeft - 1
+                  ? 'opacity-30 cursor-not-allowed border-transparent'
+                  : isDark
+                    ? 'border-[#252D3C] hover:bg-white/[0.07] text-zinc-300 cursor-pointer'
+                    : 'border-zinc-200 hover:bg-zinc-200/70 text-zinc-700 cursor-pointer'
+              }`}
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+
+            <span
+              className="text-[10.5px] font-medium tabular-nums shrink-0 hidden md:inline px-2 py-0.5 rounded-md border"
+              style={{
+                borderColor: theme.gridLine,
+                backgroundColor: theme.cardBg,
+                color: theme.textSecondary,
+              }}
+            >
+              {visWindowLabel}
+            </span>
+          </div>
+        );
+      })()}
 
       {/* Floating drag HUD pill */}
       {drag && dragTooltip && (

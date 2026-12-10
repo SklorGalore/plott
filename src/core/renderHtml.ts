@@ -522,11 +522,57 @@ export function renderStandaloneHtml(
       overflow: hidden;
       border-bottom: 1px solid var(--divider);
       background: var(--headerBg);
+      cursor: grab;
     }
     .pg-body-scroll {
       flex: 1;
       overflow: auto;
       position: relative;
+      cursor: grab;
+    }
+    .pg-panning, .pg-panning * { cursor: grabbing !important; }
+    .pg-scrubber-bar {
+      flex-shrink: 0;
+      height: 36px;
+      padding: 0 12px;
+      border-top: 1px solid var(--divider);
+      background: var(--headerBg);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      user-select: none;
+    }
+    .pg-scrubber-track {
+      flex: 1;
+      height: 14px;
+      border-radius: 999px;
+      background: var(--canvasBg);
+      border: 1px solid var(--gridLine);
+      position: relative;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .pg-scrubber-thumb {
+      position: absolute;
+      top: 1px;
+      bottom: 1px;
+      min-width: 28px;
+      border-radius: 999px;
+      background: var(--textMuted);
+      opacity: 0.72;
+      cursor: grab;
+    }
+    .pg-scrubber-thumb:hover, .pg-panning .pg-scrubber-thumb {
+      background: var(--accent);
+      opacity: 0.95;
+    }
+    .pg-scrubber-today {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      pointer-events: none;
+      z-index: 2;
     }
     .pg-inspector {
       width: 320px;
@@ -735,11 +781,22 @@ export function renderStandaloneHtml(
       <div id="pg-splitter" class="pg-splitter" title="Drag to resize sidebar"></div>
 
       <section class="pg-timeline">
-        <div id="pg-axis-scroll" class="pg-axis-scroll">
+        <div id="pg-axis-scroll" class="pg-axis-scroll" title="Drag or scroll wheel here to pan timeline">
           <div id="pg-axis-spacer" style="position:relative;"></div>
         </div>
         <div id="pg-body-scroll" class="pg-body-scroll">
           <div id="pg-body-spacer" style="position:relative;"></div>
+        </div>
+        <div id="pg-scrubber-bar" class="pg-scrubber-bar">
+          <button id="pg-pan-left" class="pg-btn" type="button" aria-label="Pan timeline left" title="Pan left (Shift+click to jump to start)" style="padding:2px 7px;">◀</button>
+          <span id="pg-scrub-start" class="pg-num" style="font-size:10.5px;color:var(--textMuted);flex-shrink:0;"></span>
+          <div id="pg-scrub-track" class="pg-scrubber-track" role="slider" aria-label="Timeline horizontal pan scrubber" title="Click or drag to pan across the full timeline (or drag chart / Shift+scroll / ← →)">
+            <span id="pg-scrub-today" class="pg-scrubber-today" style="display:none;"></span>
+            <div id="pg-scrub-thumb" class="pg-scrubber-thumb"></div>
+          </div>
+          <span id="pg-scrub-end" class="pg-num" style="font-size:10.5px;color:var(--textMuted);flex-shrink:0;"></span>
+          <button id="pg-pan-right" class="pg-btn" type="button" aria-label="Pan timeline right" title="Pan right (Shift+click to jump to end)" style="padding:2px 7px;">▶</button>
+          <span id="pg-scrub-window" class="pg-badge pg-num"></span>
         </div>
       </section>
 
@@ -1594,6 +1651,53 @@ export function renderStandaloneHtml(
     var tooltipEl = document.getElementById('pg-tooltip');
     var activeChipsEl = document.getElementById('pg-active-chips');
     var countLabelEl = document.getElementById('pg-count-label');
+    var scrubTrackEl = document.getElementById('pg-scrub-track');
+    var scrubThumbEl = document.getElementById('pg-scrub-thumb');
+    var scrubTodayEl = document.getElementById('pg-scrub-today');
+    var scrubStartEl = document.getElementById('pg-scrub-start');
+    var scrubEndEl = document.getElementById('pg-scrub-end');
+    var scrubWinEl = document.getElementById('pg-scrub-window');
+    var panLeftBtn = document.getElementById('pg-pan-left');
+    var panRightBtn = document.getElementById('pg-pan-right');
+    var didPan = false;
+
+    function setHorizontalScroll(nextLeft) {
+      if (!layout) return;
+      var maxL = Math.max(0, layout.timelineWidth - state.vpW);
+      var clamped = Math.max(0, Math.min(maxL, nextLeft));
+      bodyScrollEl.scrollLeft = clamped;
+      axisScrollEl.scrollLeft = clamped;
+      state.scrollLeft = clamped;
+      renderViewport();
+    }
+
+    function updateScrubber(sLeft, vpW) {
+      if (!layout || !scrubTrackEl) return;
+      var t = THEMES[state.theme] || THEMES.light;
+      var maxL = Math.max(0, layout.timelineWidth - vpW);
+      var canPan = maxL > 8;
+      var thumbPct = Math.min(100, Math.max(4, (vpW / layout.timelineWidth) * 100));
+      var leftPct = maxL > 0 ? (sLeft / maxL) * (100 - thumbPct) : 0;
+      scrubThumbEl.style.width = thumbPct + '%';
+      scrubThumbEl.style.left = leftPct + '%';
+      scrubTrackEl.setAttribute('aria-valuemin', '0');
+      scrubTrackEl.setAttribute('aria-valuemax', String(Math.round(maxL)));
+      scrubTrackEl.setAttribute('aria-valuenow', String(Math.round(sLeft)));
+      panLeftBtn.disabled = !canPan || sLeft <= 1;
+      panRightBtn.disabled = !canPan || sLeft >= maxL - 1;
+      if (layout.todayX !== null) {
+        scrubTodayEl.style.display = 'block';
+        scrubTodayEl.style.left = Math.max(0, Math.min(100, (layout.todayX / layout.timelineWidth) * 100)) + '%';
+        scrubTodayEl.style.background = t.todayLine;
+      } else {
+        scrubTodayEl.style.display = 'none';
+      }
+      var visS = Math.floor(layout.startDay + sLeft / layout.dayW);
+      var visE = Math.min(layout.endDay - 1, Math.max(visS, Math.floor(layout.startDay + (sLeft + vpW) / layout.dayW)));
+      scrubStartEl.textContent = formatShortDate(epochToIso(layout.startDay), layout.spansYears);
+      scrubEndEl.textContent = formatShortDate(epochToIso(Math.max(layout.startDay, layout.endDay - 1)), layout.spansYears);
+      scrubWinEl.textContent = formatShortDate(epochToIso(visS), layout.spansYears) + ' – ' + formatShortDate(epochToIso(visE), layout.spansYears);
+    }
 
     function renderSidebarHeader() {
       var colCount = state.visibleColumns.length;
@@ -1835,6 +1939,7 @@ export function renderStandaloneHtml(
       }
       bSvg.push('</svg>');
       bodySpacerEl.innerHTML = bSvg.join('');
+      updateScrubber(sLeft, vpW);
     }
 
     function renderLegend() {
@@ -2260,10 +2365,99 @@ export function renderStandaloneHtml(
     });
 
     bodySpacerEl.addEventListener('click', function (e) {
+      if (didPan) return;
       var g = e.target.closest('g[data-id]');
       state.selectedId = g ? g.getAttribute('data-id') : null;
       renderViewport();
       renderInspector();
+    });
+
+    // Click-and-drag panning on timeline body & time axis header
+    function startViewerPan(e, allowVert) {
+      if (e.button !== 0 && e.button !== 1) return;
+      if (e.button === 1) e.preventDefault();
+      var ox = e.clientX, oy = e.clientY;
+      var osl = bodyScrollEl.scrollLeft, ost = bodyScrollEl.scrollTop;
+      var moved = false;
+      function mv(ev) {
+        var dx = ev.clientX - ox, dy = allowVert ? ev.clientY - oy : 0;
+        if (!moved && Math.hypot(dx, dy) >= 3) {
+          moved = true; didPan = true;
+          document.body.classList.add('pg-panning');
+          tooltipEl.style.display = 'none';
+        }
+        if (!moved) return;
+        var maxL = Math.max(0, layout.timelineWidth - state.vpW);
+        var nl = Math.max(0, Math.min(maxL, osl - dx));
+        bodyScrollEl.scrollLeft = nl;
+        axisScrollEl.scrollLeft = nl;
+        state.scrollLeft = nl;
+        if (allowVert) {
+          var nt = Math.max(0, ost - dy);
+          bodyScrollEl.scrollTop = nt;
+          sidebarScrollEl.scrollTop = nt;
+          state.scrollTop = nt;
+        }
+        scheduleViewportRender();
+      }
+      function up() {
+        window.removeEventListener('pointermove', mv);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        document.body.classList.remove('pg-panning');
+        if (moved) setTimeout(function () { didPan = false; }, 0);
+      }
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    }
+    bodyScrollEl.addEventListener('pointerdown', function (e) { startViewerPan(e, true); });
+    axisScrollEl.addEventListener('pointerdown', function (e) { startViewerPan(e, false); });
+
+    // Shift+Wheel on timeline body & plain Wheel on time axis header pan horizontally
+    bodyScrollEl.addEventListener('wheel', function (e) {
+      if (e.shiftKey && Math.abs(e.deltaY) > 0 && Math.abs(e.deltaX) === 0) {
+        e.preventDefault();
+        setHorizontalScroll(bodyScrollEl.scrollLeft + e.deltaY);
+      }
+    }, { passive: false });
+    axisScrollEl.addEventListener('wheel', function (e) {
+      var d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (d !== 0) {
+        e.preventDefault();
+        setHorizontalScroll(bodyScrollEl.scrollLeft + d);
+      }
+    }, { passive: false });
+
+    // Scrubber track click/drag + Pan Left / Pan Right buttons
+    panLeftBtn.addEventListener('click', function (e) {
+      setHorizontalScroll(e.shiftKey ? 0 : state.scrollLeft - Math.round(state.vpW * 0.65));
+    });
+    panRightBtn.addEventListener('click', function (e) {
+      var maxL = Math.max(0, layout.timelineWidth - state.vpW);
+      setHorizontalScroll(e.shiftKey ? maxL : state.scrollLeft + Math.round(state.vpW * 0.65));
+    });
+    scrubTrackEl.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      if (!layout) return;
+      function scrub(cx) {
+        var r = scrubTrackEl.getBoundingClientRect();
+        if (r.width <= 0) return;
+        var ratio = Math.max(0, Math.min(1, (cx - r.left) / r.width));
+        setHorizontalScroll(ratio * layout.timelineWidth - state.vpW / 2);
+      }
+      scrub(e.clientX);
+      document.body.classList.add('pg-panning');
+      function mv(ev) { scrub(ev.clientX); }
+      function up() {
+        window.removeEventListener('pointermove', mv);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        document.body.classList.remove('pg-panning');
+      }
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
     });
 
     bodySpacerEl.addEventListener('mousemove', function (e) {
@@ -2326,6 +2520,10 @@ export function renderStandaloneHtml(
         document.getElementById('pg-search').focus();
       } else if (!typing && (e.key === 't' || e.key === 'T')) {
         document.getElementById('pg-today-btn').click();
+      } else if (!typing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        var step = Math.max(120, Math.round(state.vpW * (e.shiftKey ? 0.85 : 0.25)));
+        setHorizontalScroll(state.scrollLeft + (e.key === 'ArrowRight' ? step : -step));
       }
     });
 

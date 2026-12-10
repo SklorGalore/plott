@@ -41,6 +41,21 @@ describe('Large-scale UI virtualization & responsiveness (4,000+ entries across 
     expect(screen.getByRole('button', { name: 'Year' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Decade' })).toBeTruthy();
 
+    // Switch to Year zoom (~7,800px wide) and verify pan scrubber + keyboard/button panning
+    fireEvent.click(screen.getByRole('button', { name: 'Year' }));
+    const scrubber = screen.getByLabelText('Timeline horizontal pan scrubber');
+    expect(Number(scrubber.getAttribute('aria-valuemax'))).toBeGreaterThan(1000);
+    const startVal = Number(scrubber.getAttribute('aria-valuenow'));
+    fireEvent.click(screen.getByLabelText('Pan timeline right'));
+    const afterClickVal = Number(scrubber.getAttribute('aria-valuenow'));
+    expect(afterClickVal).toBeGreaterThan(startVal);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(Number(scrubber.getAttribute('aria-valuenow'))).toBeGreaterThan(afterClickVal);
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(Number(scrubber.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(
+      afterClickVal + 1,
+    );
+
     // Virtualization check: sidebar should mount ONLY visible rows + overscan (< 80), NOT 4,020 rows!
     const renderedWorkPackages = screen.getAllByText(/^Work Package \d+$/);
     expect(renderedWorkPackages.length).toBeGreaterThan(0);

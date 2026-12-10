@@ -104,9 +104,20 @@ describe('renderStandaloneHtml (interactive read-only Gantt viewer)', () => {
     expect(html.length).toBeLessThan(2_000_000);
 
     const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true });
-    const renderedRows = dom.window.document.querySelectorAll('#pg-sidebar-rows .pg-row');
+    const doc = dom.window.document;
+    const renderedRows = doc.querySelectorAll('#pg-sidebar-rows .pg-row');
     expect(renderedRows.length).toBeGreaterThan(10);
     expect(renderedRows.length).toBeLessThan(80);
+
+    // Switch to Year zoom and verify scrubber & horizontal pan controls work in standalone HTML
+    (doc.querySelector('#pg-zoom-seg button[data-zoom="year"]') as HTMLButtonElement).click();
+    const scrubber = doc.getElementById('pg-scrub-track')!;
+    const beforePan = Number(scrubber.getAttribute('aria-valuenow'));
+    (doc.getElementById('pg-pan-right') as HTMLButtonElement).click();
+    const afterPan = Number(scrubber.getAttribute('aria-valuenow'));
+    expect(afterPan).toBeGreaterThan(beforePan);
+    (doc.getElementById('pg-pan-left') as HTMLButtonElement).click();
+    expect(Number(scrubber.getAttribute('aria-valuenow'))).toBeLessThan(afterPan);
     dom.window.close();
   });
 });
