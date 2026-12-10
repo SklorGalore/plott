@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   CalendarClock,
   ChevronDown,
   Code2,
   Download,
   FileSpreadsheet,
+  GanttChart,
   LayoutTemplate,
   Moon,
   Redo2,
+  Rows2,
   SlidersHorizontal,
   Sun,
   Undo2,
@@ -15,7 +18,7 @@ import {
 import { PALETTES } from '@/core/themes';
 import { PROJECT_TEMPLATES } from '@/core/templates';
 import type { Density, PaletteId, ZoomLevel } from '@/core/types';
-import { useGanttStore } from '@/store/useGanttStore';
+import { useGanttStore, type ViewMode } from '@/store/useGanttStore';
 
 interface TopBarProps {
   onScrollToToday: () => void;
@@ -30,16 +33,24 @@ const ZOOM_OPTIONS: { id: ZoomLevel; label: string }[] = [
   { id: 'decade', label: 'Decade' },
 ];
 
+const VIEW_OPTIONS: { id: ViewMode; label: string; title: string }[] = [
+  { id: 'gantt', label: 'Gantt', title: 'Gantt schedule view' },
+  { id: 'split', label: 'Split', title: 'Gantt chart with synchronized overlap count strip' },
+  { id: 'overlap', label: 'Overlap', title: 'Overlapping events count timeline view' },
+];
+
 export function TopBar({ onScrollToToday }: TopBarProps) {
   const {
     project,
     drawer,
+    viewMode,
     canUndo,
     canRedo,
     updateMeta,
     updateSettings,
     setProject,
     setDrawer,
+    setViewMode,
     undo,
     redo,
   } = useGanttStore();
@@ -86,7 +97,7 @@ export function TopBar({ onScrollToToday }: TopBarProps) {
       className={`h-14 shrink-0 border-b px-4 flex items-center justify-between gap-4 select-none z-30 ${surfaceCls}`}
     >
       {/* Left: Brand mark + Inline editable title & subtitle */}
-      <div className="flex items-center gap-3 min-w-0 flex-1 max-w-md">
+      <div className="flex items-center gap-3 min-w-0 flex-1 max-w-xs xl:max-w-sm">
         <div
           className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
             isDark
@@ -134,10 +145,45 @@ export function TopBar({ onScrollToToday }: TopBarProps) {
         </div>
       </div>
 
-      {/* Center: Zoom segmented control + Today jump */}
-      <div className="hidden md:flex items-center gap-1.5">
+      {/* Center: View Mode switcher + Zoom segmented control + Today jump */}
+      <div className="flex items-center gap-1.5">
         <div
           className={`inline-flex items-center p-0.5 rounded-lg border ${
+            isDark ? 'bg-[#090B0E] border-[#1F2530]' : 'bg-zinc-100/80 border-zinc-200/80'
+          }`}
+          role="group"
+          aria-label="Timeline view mode"
+        >
+          {VIEW_OPTIONS.map((v) => {
+            const active = viewMode === v.id;
+            const Icon =
+              v.id === 'gantt' ? GanttChart : v.id === 'split' ? Rows2 : Activity;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                title={v.title}
+                aria-pressed={active}
+                onClick={() => setViewMode(v.id)}
+                className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  active
+                    ? isDark
+                      ? 'bg-[#1D2432] text-white shadow-xs'
+                      : 'bg-white text-zinc-900 shadow-xs'
+                    : isDark
+                      ? 'text-zinc-400 hover:text-zinc-200'
+                      : 'text-zinc-500 hover:text-zinc-900'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{v.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          className={`hidden md:inline-flex items-center p-0.5 rounded-lg border ${
             isDark ? 'bg-[#090B0E] border-[#1F2530]' : 'bg-zinc-100/80 border-zinc-200/80'
           }`}
           role="group"
@@ -150,7 +196,7 @@ export function TopBar({ onScrollToToday }: TopBarProps) {
                 key={z.id}
                 type="button"
                 onClick={() => updateSettings({ zoom: z.id })}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                className={`px-2 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                   active
                     ? isDark
                       ? 'bg-[#1D2432] text-white shadow-xs'
@@ -170,10 +216,10 @@ export function TopBar({ onScrollToToday }: TopBarProps) {
           type="button"
           onClick={onScrollToToday}
           title="Jump to Today"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${subtleBtnCls}`}
+          className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${subtleBtnCls}`}
         >
           <CalendarClock className="w-3.5 h-3.5" />
-          <span>Today</span>
+          <span className="hidden xl:inline">Today</span>
         </button>
       </div>
 

@@ -4,14 +4,21 @@ import { CsvImportModal } from '@/components/CsvImportModal';
 import { ExportModal } from '@/components/ExportModal';
 import { FilterColorBar } from '@/components/FilterColorBar';
 import { InspectorPanel } from '@/components/InspectorPanel';
+import { OverlapStrip } from '@/components/OverlapStrip';
+import { OverlapTimelineView } from '@/components/OverlapTimelineView';
 import { TaskSidebar } from '@/components/TaskSidebar';
 import { TimelineCanvas } from '@/components/TimelineCanvas';
 import { TopBar } from '@/components/TopBar';
 import { preloadIconsForProject } from '@/core/icons';
 import { computeChartLayout } from '@/core/layout';
+import { computeOverlapAnalysis } from '@/core/overlap';
 import { THEME_TOKENS } from '@/core/themes';
 import { GanttProvider, useGanttStore } from '@/store/useGanttStore';
-import { createHoverStore, createVerticalScrollStore } from '@/store/useHoverStore';
+import {
+  createHorizontalScrollStore,
+  createHoverStore,
+  createVerticalScrollStore,
+} from '@/store/useHoverStore';
 
 function Workspace() {
   const {
@@ -22,6 +29,8 @@ function Workspace() {
     sort,
     selectedId,
     drawer,
+    viewMode,
+    overlapOptions,
     selectItem,
     setDrawer,
     deleteItem,
@@ -52,6 +61,30 @@ function Workspace() {
       }),
     [project, deferredFilter, sort, metadataFields, timelineViewportWidth],
   );
+
+  // Lazily compute overlap/concurrency analysis only when Split or Overlap view is active
+  const overlapAnalysis = useMemo(() => {
+    if (viewMode === 'gantt') return null;
+    return computeOverlapAnalysis(project, {
+      startDay: layout.startDay,
+      endDay: layout.endDay,
+      zoom: project.settings.zoom,
+      granularity: overlapOptions.granularity,
+      includeMilestones: overlapOptions.includeMilestones,
+      filter: deferredFilter,
+      metadataFields,
+    });
+  }, [
+    viewMode,
+    project,
+    layout.startDay,
+    layout.endDay,
+    overlapOptions.granularity,
+    overlapOptions.includeMilestones,
+    deferredFilter,
+    metadataFields,
+  ]);
+
   const theme = THEME_TOKENS[project.settings.theme];
 
   // Preload any non-curated Lucide icons referenced in the project
@@ -64,17 +97,19 @@ function Workspace() {
   const [sidebarWidth, setSidebarWidth] = useState(310);
   const effectiveSidebarWidth = Math.max(sidebarWidth, Math.min(680, minSidebarForCols));
 
-  // Isolated external stores so row hover & vertical scroll NEVER re-render Workspace
+  // Isolated external stores so row hover & scroll NEVER re-render Workspace
   const hoverStore = useMemo(() => createHoverStore(), []);
   const scrollStore = useMemo(() => createVerticalScrollStore(), []);
+  const hScrollStore = useMemo(() => createHorizontalScrollStore(), []);
 
   const sidebarScrollRef = useRef<HTMLDivElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
+  const overlapScrollRef = useRef<HTMLDivElement>(null);
   const syncingScrollRef = useRef<'none' | 'sidebar' | 'timeline'>('none');
 
   // Keep timeline width synced with viewport / window / sidebar resizes
   useEffect(() => {
-    const el = timelineScrollRef.current;
+    const el = viewMode === 'overlap' ? overlapScrollRef.current : timelineScrollRef.current;
     if (!el) return;
     const measure = () => {
       if (el.clientWidth > 0) setTimelineViewportWidth(el.clientWidth);
@@ -87,7 +122,7 @@ function Workspace() {
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, []);
+  }, [viewMode]);
 
   // Synchronized vertical scroll between sidebar and timeline
   const handleSidebarScroll = useCallback(() => {
@@ -118,11 +153,11 @@ function Workspace() {
 
   // Scroll to Today smoothly
   const scrollToToday = useCallback(() => {
-    const el = timelineScrollRef.current;
+    const el = viewMode === 'overlap' ? overlapScrollRef.current : timelineScrollRef.current;
     if (!el || layout.todayX === null) return;
     const targetLeft = Math.max(0, layout.todayX - el.clientWidth * 0.35);
     el.scrollTo({ left: targetLeft, behavior: 'smooth' });
-  }, [layout.todayX]);
+  }, [layout.todayX, viewMode]);
 
   // Reset horizontal scroll to the start of a newly applied custom date range
   const rangeStart = filter.dateRange?.start ?? null;
@@ -132,7 +167,11 @@ function Workspace() {
     if (timelineScrollRef.current) {
       timelineScrollRef.current.scrollLeft = 0;
     }
-  }, [rangeStart, rangeEnd]);
+    if (overlapScrollRef.current) {
+      overlapScrollRef.current.scrollLeft = 0;
+    }
+    hScrollStore.set(0);
+  }, [rangeStart, rangeEnd, hScrollStore]);
 
   // Center near Today on first mount
   const didInitialScrollRef = useRef(false);
@@ -214,29 +253,54 @@ function Workspace() {
       />
 
       <main className="flex-1 min-h-0 flex overflow-hidden relative">
-        <TaskSidebar
-          layout={layout}
-          width={effectiveSidebarWidth}
-          scrollRef={sidebarScrollRef}
-          onScroll={handleSidebarScroll}
-          hoverStore={hoverStore}
-          scrollStore={scrollStore}
-        />
+        {viewMode === 'overlap' && overlapAnalysis ? (
+          <OverlapTimelineView
+            layout={layout}
+            analysis={overlapAnalysis}
+            sidebarWidth={effectiveSidebarWidth}
+            onStartSidebarResize={startSidebarResize}
+            scrollRef={overlapScrollRef}
+          />
+        ) : (
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+            <div className="flex-1 min-h-0 flex overflow-hidden">
+              <TaskSidebar
+                layout={layout}
+                width={effectiveSidebarWidth}
+                scrollRef={sidebarScrollRef}
+                onScroll={handleSidebarScroll}
+                hoverStore={hoverStore}
+                scrollStore={scrollStore}
+              />
 
-        {/* Resizable splitter handle */}
-        <div
-          onPointerDown={startSidebarResize}
-          title="Drag to resize sidebar"
-          className="w-1 -ml-0.5 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-500/60 transition-colors z-10 shrink-0"
-        />
+              {/* Resizable splitter handle */}
+              <div
+                onPointerDown={startSidebarResize}
+                title="Drag to resize sidebar"
+                className="w-1 -ml-0.5 cursor-col-resize hover:bg-indigo-500/40 active:bg-indigo-500/60 transition-colors z-10 shrink-0"
+              />
 
-        <TimelineCanvas
-          layout={layout}
-          scrollRef={timelineScrollRef}
-          onScroll={handleTimelineScroll}
-          hoverStore={hoverStore}
-          scrollStore={scrollStore}
-        />
+              <TimelineCanvas
+                layout={layout}
+                scrollRef={timelineScrollRef}
+                onScroll={handleTimelineScroll}
+                hoverStore={hoverStore}
+                scrollStore={scrollStore}
+                hScrollStore={viewMode === 'split' ? hScrollStore : undefined}
+              />
+            </div>
+
+            {viewMode === 'split' && overlapAnalysis && (
+              <OverlapStrip
+                layout={layout}
+                analysis={overlapAnalysis}
+                sidebarWidth={effectiveSidebarWidth}
+                hScrollStore={hScrollStore}
+                onHorizontalScrollChange={(nextLeft) => hScrollStore.set(nextLeft)}
+              />
+            )}
+          </div>
+        )}
 
         <InspectorPanel />
       </main>

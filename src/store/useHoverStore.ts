@@ -73,3 +73,33 @@ export function createVerticalScrollStore(): VerticalScrollStore {
 export function useVerticalScrollTop(store: VerticalScrollStore): number {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
+
+export interface HorizontalScrollStore {
+  get: () => number;
+  set: (scrollLeft: number) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+export function createHorizontalScrollStore(): HorizontalScrollStore {
+  let current = 0;
+  const listeners = new Set<() => void>();
+
+  return {
+    get: () => current,
+    set: (scrollLeft: number) => {
+      if (scrollLeft === current) return;
+      current = scrollLeft;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+export function useHorizontalScrollLeft(store: HorizontalScrollStore): number {
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
+}

@@ -45,6 +45,11 @@ import {
   type ProjectSettings,
   type SortState,
 } from '@/core/types';
+import type {
+  OverlapChartStyle,
+  OverlapGranularity,
+  OverlapMetric,
+} from '@/core/overlap';
 
 function getHistoryLimit(project: GanttProject): number {
   const count = countAllItems(project.items);
@@ -54,6 +59,25 @@ function getHistoryLimit(project: GanttProject): number {
 }
 
 export type DrawerMode = 'none' | 'code' | 'export' | 'csv';
+export type ViewMode = 'gantt' | 'split' | 'overlap';
+
+export interface OverlapViewOptions {
+  granularity: OverlapGranularity;
+  metric: OverlapMetric;
+  chartStyle: OverlapChartStyle;
+  stacked: boolean;
+  includeMilestones: boolean;
+  threshold: number | null;
+}
+
+export const DEFAULT_OVERLAP_OPTIONS: OverlapViewOptions = {
+  granularity: 'auto',
+  metric: 'peak',
+  chartStyle: 'bars',
+  stacked: true,
+  includeMilestones: true,
+  threshold: null,
+};
 
 interface StoreState {
   project: GanttProject;
@@ -61,6 +85,8 @@ interface StoreState {
   future: GanttProject[];
   selectedId: string | null;
   drawer: DrawerMode;
+  viewMode: ViewMode;
+  overlapOptions: OverlapViewOptions;
   filter: FilterState;
   sort: SortState | null;
 }
@@ -96,6 +122,8 @@ type Action =
   | { type: 'TOGGLE_COLLAPSE'; id: string }
   | { type: 'SELECT'; id: string | null }
   | { type: 'SET_DRAWER'; drawer: DrawerMode }
+  | { type: 'SET_VIEW_MODE'; viewMode: ViewMode }
+  | { type: 'UPDATE_OVERLAP_OPTIONS'; patch: Partial<OverlapViewOptions> }
   | { type: 'UNDO' }
   | { type: 'REDO' };
 
@@ -461,6 +489,15 @@ function reducer(state: StoreState, action: Action): StoreState {
     case 'SET_DRAWER':
       return { ...state, drawer: action.drawer };
 
+    case 'SET_VIEW_MODE':
+      return { ...state, viewMode: action.viewMode };
+
+    case 'UPDATE_OVERLAP_OPTIONS':
+      return {
+        ...state,
+        overlapOptions: { ...state.overlapOptions, ...action.patch },
+      };
+
     case 'UNDO': {
       if (state.past.length === 0) return state;
       const previous = state.past[state.past.length - 1];
@@ -506,6 +543,8 @@ interface GanttContextValue {
   selectedId: string | null;
   selectedItem: GanttItem | null;
   drawer: DrawerMode;
+  viewMode: ViewMode;
+  overlapOptions: OverlapViewOptions;
   filter: FilterState;
   sort: SortState | null;
   canUndo: boolean;
@@ -540,6 +579,8 @@ interface GanttContextValue {
   toggleCollapse: (id: string) => void;
   selectItem: (id: string | null) => void;
   setDrawer: (drawer: DrawerMode) => void;
+  setViewMode: (viewMode: ViewMode) => void;
+  updateOverlapOptions: (patch: Partial<OverlapViewOptions>) => void;
   undo: () => void;
   redo: () => void;
 }
@@ -558,6 +599,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     future: [],
     selectedId: null,
     drawer: 'none' as DrawerMode,
+    viewMode: 'gantt' as ViewMode,
+    overlapOptions: DEFAULT_OVERLAP_OPTIONS,
     filter: EMPTY_FILTER,
     sort: null as SortState | null,
   }));
@@ -717,6 +760,15 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     (drawer: DrawerMode) => dispatch({ type: 'SET_DRAWER', drawer }),
     [],
   );
+  const setViewMode = useCallback(
+    (viewMode: ViewMode) => dispatch({ type: 'SET_VIEW_MODE', viewMode }),
+    [],
+  );
+  const updateOverlapOptions = useCallback(
+    (patch: Partial<OverlapViewOptions>) =>
+      dispatch({ type: 'UPDATE_OVERLAP_OPTIONS', patch }),
+    [],
+  );
   const undo = useCallback(() => dispatch({ type: 'UNDO' }), []);
   const redo = useCallback(() => dispatch({ type: 'REDO' }), []);
 
@@ -735,6 +787,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       selectedId: state.selectedId,
       selectedItem,
       drawer: state.drawer,
+      viewMode: state.viewMode,
+      overlapOptions: state.overlapOptions,
       filter: state.filter,
       sort: state.sort,
       canUndo: state.past.length > 0,
@@ -769,6 +823,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       toggleCollapse,
       selectItem,
       setDrawer,
+      setViewMode,
+      updateOverlapOptions,
       undo,
       redo,
     }),
@@ -781,6 +837,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       state.selectedId,
       selectedItem,
       state.drawer,
+      state.viewMode,
+      state.overlapOptions,
       state.filter,
       state.sort,
       state.past.length,
@@ -815,6 +873,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       toggleCollapse,
       selectItem,
       setDrawer,
+      setViewMode,
+      updateOverlapOptions,
       undo,
       redo,
     ],

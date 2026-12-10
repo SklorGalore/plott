@@ -23,6 +23,7 @@ import { useGanttStore } from '@/store/useGanttStore';
 import {
   useHoverId,
   useVerticalScrollTop,
+  type HorizontalScrollStore,
   type HoverStore,
   type VerticalScrollStore,
 } from '@/store/useHoverStore';
@@ -33,6 +34,7 @@ interface TimelineCanvasProps {
   onScroll: () => void;
   hoverStore: HoverStore;
   scrollStore: VerticalScrollStore;
+  hScrollStore?: HorizontalScrollStore;
 }
 
 const ROW_OVERSCAN = 8;
@@ -118,6 +120,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
   onScroll,
   hoverStore,
   scrollStore,
+  hScrollStore,
 }: TimelineCanvasProps) {
   const { project, itemMap, selectedId, selectItem, updateItem, addDependency } = useGanttStore();
   const hoveredId = useHoverId(hoverStore);
@@ -152,9 +155,10 @@ export const TimelineCanvas = memo(function TimelineCanvas({
         headerScrollRef.current.scrollLeft = clamped;
       }
       pendingScrollLeftRef.current = clamped;
+      hScrollStore?.set(clamped);
       setScrollLeft(clamped);
     },
-    [scrollRef, layout.timelineWidth, viewport.width],
+    [scrollRef, layout.timelineWidth, viewport.width, hScrollStore],
   );
 
   // Space-to-pan hand tool & Left/Right arrow horizontal panning
@@ -261,6 +265,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
       el.scrollLeft = nextLeft;
       if (headerScrollRef.current) headerScrollRef.current.scrollLeft = nextLeft;
       pendingScrollLeftRef.current = nextLeft;
+      hScrollStore?.set(nextLeft);
       setScrollLeft(nextLeft);
 
       if (allowVertical) {
@@ -326,6 +331,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
       setViewport((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
       if (el.scrollLeft !== pendingScrollLeftRef.current) {
         pendingScrollLeftRef.current = el.scrollLeft;
+        hScrollStore?.set(el.scrollLeft);
         setScrollLeft(el.scrollLeft);
       }
     };
@@ -337,7 +343,21 @@ export const TimelineCanvas = memo(function TimelineCanvas({
     }
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [scrollRef]);
+  }, [scrollRef, hScrollStore]);
+
+  // Mirror external horizontal scroll changes (e.g., from Split mode OverlapStrip)
+  useEffect(() => {
+    if (!hScrollStore) return;
+    return hScrollStore.subscribe(() => {
+      const nextLeft = hScrollStore.get();
+      if (Math.abs(nextLeft - pendingScrollLeftRef.current) < 0.5) return;
+      const el = scrollRef.current;
+      if (el) el.scrollLeft = nextLeft;
+      if (headerScrollRef.current) headerScrollRef.current.scrollLeft = nextLeft;
+      pendingScrollLeftRef.current = nextLeft;
+      setScrollLeft(nextLeft);
+    });
+  }, [hScrollStore, scrollRef]);
 
   useEffect(
     () => () => {
@@ -364,6 +384,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
         headerScrollRef.current.scrollLeft = nextLeft;
       }
       pendingScrollLeftRef.current = nextLeft;
+      hScrollStore?.set(nextLeft);
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
         if (scrollLeftRafRef.current === null) {
           scrollLeftRafRef.current = window.requestAnimationFrame(() => {
