@@ -1,5 +1,5 @@
 {
-  "name": "p-gantt",
+  "name": "plott",
   "version": "0.1.0",
   "private": true,
   "description": "Local-first editorial Gantt chart studio with dependency arrows, arbitrary metadata columns, Lucide charms, YAML/JSON/CSV import, and PowerPoint/report SVG & PNG export.",

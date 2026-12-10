@@ -53,7 +53,7 @@ export function CsvImportModal() {
   };
 
   const handleDownloadSample = () => {
-    downloadTextFile(generateSampleCsv(), 'p-gantt-sample.csv', 'text/csv;charset=utf-8');
+    downloadTextFile(generateSampleCsv(), 'plott-sample.csv', 'text/csv;charset=utf-8');
   };
 
   const handleReplace = () => {

@@ -34,7 +34,8 @@ import {
   type SortState,
 } from '@/core/types';
 
-const STORAGE_KEY = 'p-gantt:v1:project';
+const STORAGE_KEY = 'plott:v1:project';
+const LEGACY_STORAGE_KEY = 'p-gantt:v1:project';
 const MAX_HISTORY = 50;
 
 export type DrawerMode = 'none' | 'code' | 'export' | 'csv';
@@ -458,7 +459,9 @@ function reducer(state: StoreState, action: Action): StoreState {
 function loadInitialProject(): GanttProject {
   try {
     if (typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function') {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw =
+        window.localStorage.getItem(STORAGE_KEY) ??
+        window.localStorage.getItem(LEGACY_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         const validated = validateProjectData(parsed);

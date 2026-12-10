@@ -1,4 +1,4 @@
-# p-gantt
+# plott
 
 A local-first, editorial-grade web studio for creating presentation-ready Gantt charts — designed for **product roadmaps**, **engineering delivery schedules**, and **transmission & generation outage coordination**.
 

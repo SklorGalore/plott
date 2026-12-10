@@ -86,14 +86,24 @@ export function TopBar({ onScrollToToday }: TopBarProps) {
       {/* Left: Brand mark + Inline editable title & subtitle */}
       <div className="flex items-center gap-3 min-w-0 flex-1 max-w-md">
         <div
-          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 font-bold text-xs tracking-tight ${
+          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
             isDark
-              ? 'bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm shadow-indigo-950'
-              : 'bg-gradient-to-br from-zinc-900 to-zinc-700 text-white shadow-sm'
+              ? 'bg-[#181D27] border border-[#2A3346] shadow-sm'
+              : 'bg-zinc-900 shadow-sm'
           }`}
-          title="p-gantt"
+          title="plott"
         >
-          pg
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            aria-hidden="true"
+          >
+            <rect x="2" y="3.5" width="9" height="3" rx="1.5" fill="#818CF8" />
+            <rect x="6" y="8.5" width="12" height="3" rx="1.5" fill="#2DD4BF" />
+            <rect x="9" y="13.5" width="7" height="3" rx="1.5" fill="#FB7185" />
+          </svg>
         </div>
         <div className="min-w-0 flex-1 flex flex-col">
           <input
