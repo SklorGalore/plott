@@ -80,6 +80,9 @@ describe('App UI integration', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
     expect(screen.getByText('Export Chart')).toBeTruthy();
+    expect(screen.getByText('PowerPoint 16:9')).toBeTruthy();
+    expect(screen.getByText('Report / Doc')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Report \/ Doc/i }));
     expect(screen.getByAltText(/Preview of Q3 Platform Delivery/i)).toBeTruthy();
   });
 });

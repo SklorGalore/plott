@@ -1,9 +1,68 @@
 import { formatShortDate } from './dates';
 import { renderCharmSvgString } from './icons';
-import { computeChartLayout, estimateTextWidth, type LayoutOptions } from './layout';
+import {
+  computeChartLayout,
+  estimateTextWidth,
+  pickBestTickZoom,
+  type ChartLayout,
+  type LayoutOptions,
+} from './layout';
 import { buildLegendEntries, getFieldValueIcon, getItemFieldValue } from './metadata';
 import { getSwatch, THEME_TOKENS } from './themes';
-import { DEFAULT_EXPORT_OPTIONS, type ExportOptions, type GanttProject } from './types';
+import {
+  DEFAULT_EXPORT_OPTIONS,
+  type ExportOptions,
+  type ExportPreset,
+  type GanttProject,
+} from './types';
+
+export interface ExportPresetInfo {
+  id: ExportPreset;
+  label: string;
+  description: string;
+  targetWidth?: number;
+  defaultPadding: number;
+  defaultTight: boolean;
+  defaultCompact: boolean;
+}
+
+export const EXPORT_PRESETS: Record<ExportPreset, ExportPresetInfo> = {
+  auto: {
+    id: 'auto',
+    label: 'Auto',
+    description: 'Matches current editor zoom',
+    defaultPadding: 28,
+    defaultTight: false,
+    defaultCompact: false,
+  },
+  'slide-16-9': {
+    id: 'slide-16-9',
+    label: 'PowerPoint 16:9',
+    description: 'Tight ~1600px widescreen fit',
+    targetWidth: 1600,
+    defaultPadding: 18,
+    defaultTight: true,
+    defaultCompact: true,
+  },
+  report: {
+    id: 'report',
+    label: 'Report / Doc',
+    description: 'Tight ~1120px page-width fit',
+    targetWidth: 1120,
+    defaultPadding: 14,
+    defaultTight: true,
+    defaultCompact: true,
+  },
+  compact: {
+    id: 'compact',
+    label: 'Compact Banner',
+    description: 'Tight ~1280px for docs & Notion',
+    targetWidth: 1280,
+    defaultPadding: 16,
+    defaultTight: true,
+    defaultCompact: true,
+  },
+};
 
 function escapeXml(str: string): string {
   return str
@@ -23,43 +82,134 @@ function truncateText(text: string, maxPx: number, fontSize = 12): string {
   return `${out.trimEnd()}…`;
 }
 
+function measureRightOverflow(layout: ChartLayout): number {
+  let maxRightEdge = layout.timelineWidth;
+  for (const geom of layout.rowGeometries) {
+    if (geom.labelPlacement === 'right' && geom.labelText) {
+      const textW = estimateTextWidth(geom.labelText, 11.5);
+      const secW = geom.secondaryLabel ? estimateTextWidth(` · ${geom.secondaryLabel}`, 11) : 0;
+      maxRightEdge = Math.max(maxRightEdge, geom.labelX + textW + secW + 18);
+    } else if (geom.labelPlacement === 'inside' && geom.secondaryLabel) {
+      const secW = estimateTextWidth(geom.secondaryLabel, 11);
+      maxRightEdge = Math.max(maxRightEdge, geom.barX + geom.barWidth + 10 + secW + 18);
+    }
+  }
+  return Math.max(0, Math.ceil(maxRightEdge - layout.timelineWidth));
+}
+
+export function getSvgDimensions(svgString: string): { width: number; height: number } {
+  const widthMatch = /width="(\d+)"/.exec(svgString);
+  const heightMatch = /height="(\d+)"/.exec(svgString);
+  return {
+    width: widthMatch ? Number(widthMatch[1]) : 1200,
+    height: heightMatch ? Number(heightMatch[1]) : 600,
+  };
+}
+
 export function renderStandaloneSvg(
   project: GanttProject,
   partialOptions: Partial<ExportOptions> = {},
   layoutOptions: LayoutOptions = {},
 ): string {
   const options: ExportOptions = { ...DEFAULT_EXPORT_OPTIONS, ...partialOptions };
-  const layout = computeChartLayout(project, layoutOptions);
+  const presetInfo = EXPORT_PRESETS[options.preset] ?? EXPORT_PRESETS.auto;
+  const isTightPreset = Boolean(presetInfo.targetWidth);
+  const useTightBounds = options.tightBounds || isTightPreset;
+  const densityOverride = options.compactRows ? 'compact' : layoutOptions.densityOverride;
+
   const { settings } = project;
   const theme = THEME_TOKENS[settings.theme];
 
-  const pad = options.background === 'card' ? options.padding : 8;
+  const pad =
+    options.background === 'card'
+      ? (partialOptions.padding ?? presetInfo.defaultPadding)
+      : 6;
+
   const visibleColumns = settings.visibleColumns ?? [];
-  const colWidth = 84;
-  const dateColWidth = 58;
+  const colWidth = isTightPreset ? 72 : 84;
+  const dateColWidth = 54;
   const metaTotalWidth = visibleColumns.length * colWidth;
-  const nameColWidth = Math.max(250, options.sidebarWidth - dateColWidth);
+
+  // For tight presets (PowerPoint / Report), keep sidebar compact so timeline gets maximum space
+  let nameColWidth = Math.max(240, options.sidebarWidth - dateColWidth);
+  if (presetInfo.targetWidth) {
+    const maxSidebarAllowed = Math.floor(presetInfo.targetWidth * 0.38);
+    nameColWidth = Math.max(
+      175,
+      Math.min(230, maxSidebarAllowed - metaTotalWidth - dateColWidth),
+    );
+  }
   const sidebarW = nameColWidth + metaTotalWidth + dateColWidth;
 
-  const titleBlockH = options.includeHeader ? (project.subtitle ? 64 : 44) : 0;
+  // Compute layout (with 2-pass exact width fitting when a target slide/report width is active)
+  let layout: ChartLayout;
+  let effectiveTimelineW: number;
+
+  if (presetInfo.targetWidth) {
+    const targetTimelineW = Math.max(420, presetInfo.targetWidth - pad * 2 - sidebarW);
+    const probe = computeChartLayout(project, {
+      ...layoutOptions,
+      tightBounds: true,
+      densityOverride,
+    });
+    const spanDays = Math.max(1, probe.totalDays);
+
+    // Pass 1: fit raw date span into targetTimelineW
+    const pass1DayW = Math.max(1.6, Math.min(48, targetTimelineW / spanDays));
+    const pass1Layout = computeChartLayout(project, {
+      ...layoutOptions,
+      tightBounds: true,
+      densityOverride,
+      dayWidthOverride: pass1DayW,
+      axisZoomOverride: pickBestTickZoom(pass1DayW),
+    });
+
+    // Pass 2: account for right-edge overflow label so final width lands right on targetWidth
+    const overflowPx = measureRightOverflow(pass1Layout);
+    if (overflowPx > 8 && targetTimelineW - overflowPx >= 260) {
+      const pass2DayW = Math.max(
+        1.5,
+        Math.min(48, (targetTimelineW - overflowPx) / spanDays),
+      );
+      layout = computeChartLayout(project, {
+        ...layoutOptions,
+        tightBounds: true,
+        densityOverride,
+        dayWidthOverride: pass2DayW,
+        axisZoomOverride: pickBestTickZoom(pass2DayW),
+      });
+    } else {
+      layout = pass1Layout;
+    }
+
+    const finalOverflow = measureRightOverflow(layout);
+    effectiveTimelineW = Math.max(
+      targetTimelineW,
+      layout.timelineWidth + finalOverflow,
+    );
+  } else {
+    layout = computeChartLayout(project, {
+      ...layoutOptions,
+      tightBounds: useTightBounds,
+      densityOverride,
+    });
+    const finalOverflow = measureRightOverflow(layout);
+    effectiveTimelineW = layout.timelineWidth + finalOverflow;
+  }
+
+  const titleBlockH = options.includeHeader
+    ? isTightPreset
+      ? project.subtitle
+        ? 52
+        : 36
+      : project.subtitle
+        ? 64
+        : 44
+    : 0;
 
   const legend = buildLegendEntries(layout.rows, project);
   const showLegend = options.includeLegend && settings.showLegend && legend.entries.length > 0;
-  const legendH = showLegend ? 38 : 0;
-
-  // Ensure right overflow labels aren't clipped in export
-  let maxRightEdge = layout.timelineWidth;
-  for (const geom of layout.rowGeometries) {
-    if (geom.labelPlacement === 'right' && geom.labelText) {
-      const textW = estimateTextWidth(geom.labelText, 11.5);
-      const secW = geom.secondaryLabel ? estimateTextWidth(` · ${geom.secondaryLabel}`, 11) : 0;
-      maxRightEdge = Math.max(maxRightEdge, geom.labelX + textW + secW + 24);
-    } else if (geom.labelPlacement === 'inside' && geom.secondaryLabel) {
-      const secW = estimateTextWidth(geom.secondaryLabel, 11);
-      maxRightEdge = Math.max(maxRightEdge, geom.barX + geom.barWidth + 10 + secW + 24);
-    }
-  }
-  const effectiveTimelineW = Math.ceil(maxRightEdge);
+  const legendH = showLegend ? (isTightPreset ? 32 : 38) : 0;
 
   const chartBoxW = sidebarW + effectiveTimelineW;
   const chartBoxH = layout.headerHeight + layout.bodyHeight;
@@ -110,12 +260,14 @@ export function renderStandaloneSvg(
 
   // Editorial Header
   if (options.includeHeader) {
+    const titleSize = isTightPreset ? 18 : 20;
+    const titleY = pad + (isTightPreset ? 18 : 21);
     parts.push(
-      `<text x="${pad}" y="${pad + 21}" fill="${theme.textPrimary}" font-size="20" font-weight="650" letter-spacing="-0.02em">${escapeXml(project.title)}</text>`,
+      `<text x="${pad}" y="${titleY}" fill="${theme.textPrimary}" font-size="${titleSize}" font-weight="650" letter-spacing="-0.02em">${escapeXml(project.title)}</text>`,
     );
     if (project.subtitle) {
       parts.push(
-        `<text x="${pad}" y="${pad + 42}" fill="${theme.textSecondary}" font-size="13" font-weight="400">${escapeXml(project.subtitle)}</text>`,
+        `<text x="${pad}" y="${titleY + (isTightPreset ? 18 : 21)}" fill="${theme.textSecondary}" font-size="${isTightPreset ? 12 : 13}" font-weight="400">${escapeXml(project.subtitle)}</text>`,
       );
     }
   }
@@ -134,7 +286,7 @@ export function renderStandaloneSvg(
   // Sidebar column headers (Name + dynamic visible metadata columns + Date)
   const headerBaselineY = chartY + layout.headerHeight - 13;
   parts.push(
-    `<text x="${chartX + 16}" y="${headerBaselineY}" fill="${theme.textMuted}" font-size="10.5" font-weight="600" letter-spacing="0.06em">WORKSTREAM / TASK</text>`,
+    `<text x="${chartX + 14}" y="${headerBaselineY}" fill="${theme.textMuted}" font-size="10" font-weight="600" letter-spacing="0.06em">WORKSTREAM / TASK</text>`,
   );
 
   visibleColumns.forEach((colName, cIdx) => {
@@ -143,7 +295,7 @@ export function renderStandaloneSvg(
       `<line x1="${colX}" y1="${chartY}" x2="${colX}" y2="${chartY + chartBoxH}" stroke="${theme.gridLine}" stroke-width="1"/>`,
     );
     parts.push(
-      `<text x="${colX + 8}" y="${headerBaselineY}" fill="${theme.textMuted}" font-size="10" font-weight="600" letter-spacing="0.05em">${escapeXml(truncateText(colName.toUpperCase(), colWidth - 14, 10))}</text>`,
+      `<text x="${colX + 7}" y="${headerBaselineY}" fill="${theme.textMuted}" font-size="9.5" font-weight="600" letter-spacing="0.05em">${escapeXml(truncateText(colName.toUpperCase(), colWidth - 12, 9.5))}</text>`,
     );
   });
 
@@ -153,7 +305,7 @@ export function renderStandaloneSvg(
       `<line x1="${dateColX}" y1="${chartY}" x2="${dateColX}" y2="${chartY + chartBoxH}" stroke="${theme.gridLine}" stroke-width="1"/>`,
     );
     parts.push(
-      `<text x="${chartX + sidebarW - 10}" y="${headerBaselineY}" text-anchor="end" fill="${theme.textMuted}" font-size="10" font-weight="600" letter-spacing="0.05em">START</text>`,
+      `<text x="${chartX + sidebarW - 9}" y="${headerBaselineY}" text-anchor="end" fill="${theme.textMuted}" font-size="9.5" font-weight="600" letter-spacing="0.05em">START</text>`,
     );
   }
 
@@ -235,11 +387,11 @@ export function renderStandaloneSvg(
   for (const geom of layout.rowGeometries) {
     const { row } = geom;
     const swatch = getSwatch(settings.palette, row.resolvedColor, settings.theme);
-    const indentPx = 16 + row.depth * 16;
+    const indentPx = 14 + row.depth * 14;
     const cy = bodyY + geom.centerY;
 
     for (let d = 0; d < row.depth; d++) {
-      const gx = chartX + 16 + d * 16 + 4;
+      const gx = chartX + 14 + d * 14 + 4;
       parts.push(
         `<line x1="${gx}" y1="${bodyY + geom.y}" x2="${gx}" y2="${bodyY + geom.y + geom.height}" stroke="${theme.gridLine}" stroke-width="1"/>`,
       );
@@ -253,17 +405,17 @@ export function renderStandaloneSvg(
         parts.push(
           renderCharmSvgString(row.resolvedIcon, chartX + indentPx + 1, cy - 6, 12, swatch.bar),
         );
-        const maxTextW = nameColWidth - (indentPx + 28);
+        const maxTextW = nameColWidth - (indentPx + 26);
         parts.push(
-          `<text x="${chartX + indentPx + 22}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12.5" font-weight="650">${escapeXml(truncateText(row.item.name, maxTextW, 12.5))}</text>`,
+          `<text x="${chartX + indentPx + 22}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12" font-weight="650">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
         );
       } else {
         parts.push(
           `<circle cx="${chartX + indentPx + 4}" cy="${cy}" r="3.5" fill="${swatch.bar}"/>`,
         );
-        const maxTextW = nameColWidth - (indentPx + 24);
+        const maxTextW = nameColWidth - (indentPx + 22);
         parts.push(
-          `<text x="${chartX + indentPx + 15}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12.5" font-weight="650">${escapeXml(truncateText(row.item.name, maxTextW, 12.5))}</text>`,
+          `<text x="${chartX + indentPx + 15}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12" font-weight="650">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
         );
       }
     } else if (row.item.type === 'milestone') {
@@ -278,12 +430,12 @@ export function renderStandaloneSvg(
         );
       }
       const dateStr = formatShortDate(row.item.date);
-      const maxTextW = nameColWidth - (indentPx + 24);
+      const maxTextW = nameColWidth - (indentPx + 22);
       parts.push(
-        `<text x="${chartX + indentPx + 16}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="12" font-weight="550">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
+        `<text x="${chartX + indentPx + 16}" y="${cy + 4}" fill="${theme.textPrimary}" font-size="11.5" font-weight="550">${escapeXml(truncateText(row.item.name, maxTextW, 11.5))}</text>`,
       );
       parts.push(
-        `<text x="${chartX + sidebarW - 10}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10.5" class="pg-num">${escapeXml(dateStr)}</text>`,
+        `<text x="${chartX + sidebarW - 9}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10" class="pg-num">${escapeXml(dateStr)}</text>`,
       );
     } else {
       if (row.resolvedIcon) {
@@ -296,12 +448,12 @@ export function renderStandaloneSvg(
         );
       }
       const dateStr = formatShortDate(row.item.start);
-      const maxTextW = nameColWidth - (indentPx + 24);
+      const maxTextW = nameColWidth - (indentPx + 22);
       parts.push(
-        `<text x="${chartX + indentPx + 16}" y="${cy + 4}" fill="${row.depth >= 2 ? theme.textSecondary : theme.textPrimary}" font-size="12" font-weight="${row.depth >= 2 ? '450' : '500'}">${escapeXml(truncateText(row.item.name, maxTextW, 12))}</text>`,
+        `<text x="${chartX + indentPx + 16}" y="${cy + 4}" fill="${row.depth >= 2 ? theme.textSecondary : theme.textPrimary}" font-size="11.5" font-weight="${row.depth >= 2 ? '450' : '500'}">${escapeXml(truncateText(row.item.name, maxTextW, 11.5))}</text>`,
       );
       parts.push(
-        `<text x="${chartX + sidebarW - 10}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10.5" class="pg-num">${escapeXml(dateStr)}</text>`,
+        `<text x="${chartX + sidebarW - 9}" y="${cy + 3.5}" text-anchor="end" fill="${theme.textMuted}" font-size="10" class="pg-num">${escapeXml(dateStr)}</text>`,
       );
     }
 
@@ -312,26 +464,26 @@ export function renderStandaloneSvg(
       const colX = chartX + nameColWidth + cIdx * colWidth;
       const isColorDriver = settings.colorByField === colName && row.item.type !== 'group';
       const valIcon = getFieldValueIcon(project, colName, val);
-      const iconW = valIcon ? 13 : 0;
-      const display = truncateText(val, colWidth - 18 - iconW, 10.5);
+      const iconW = valIcon ? 12 : 0;
+      const display = truncateText(val, colWidth - 14 - iconW, 10);
 
       if (isColorDriver) {
-        const pillW = Math.min(colWidth - 10, estimateTextWidth(display, 10.5) + iconW + 12);
+        const pillW = Math.min(colWidth - 8, estimateTextWidth(display, 10) + iconW + 10);
         parts.push(
-          `<rect x="${colX + 5}" y="${cy - 9}" width="${pillW}" height="18" rx="9" fill="${swatch.softBg}"/>`,
+          `<rect x="${colX + 4}" y="${cy - 8.5}" width="${pillW}" height="17" rx="8.5" fill="${swatch.softBg}"/>`,
         );
         if (valIcon) {
-          parts.push(renderCharmSvgString(valIcon, colX + 9, cy - 5, 10, swatch.softText));
+          parts.push(renderCharmSvgString(valIcon, colX + 8, cy - 5, 10, swatch.softText));
         }
         parts.push(
-          `<text x="${colX + 11 + iconW}" y="${cy + 3.5}" fill="${swatch.softText}" font-size="10.5" font-weight="600" class="pg-num">${escapeXml(display)}</text>`,
+          `<text x="${colX + 10 + iconW}" y="${cy + 3.5}" fill="${swatch.softText}" font-size="10" font-weight="600" class="pg-num">${escapeXml(display)}</text>`,
         );
       } else {
         if (valIcon) {
-          parts.push(renderCharmSvgString(valIcon, colX + 7, cy - 5, 10, theme.textSecondary));
+          parts.push(renderCharmSvgString(valIcon, colX + 6, cy - 5, 10, theme.textSecondary));
         }
         parts.push(
-          `<text x="${colX + 8 + iconW}" y="${cy + 3.5}" fill="${theme.textSecondary}" font-size="10.5" font-weight="500" class="pg-num">${escapeXml(display)}</text>`,
+          `<text x="${colX + 7 + iconW}" y="${cy + 3.5}" fill="${theme.textSecondary}" font-size="10" font-weight="500" class="pg-num">${escapeXml(display)}</text>`,
         );
       }
     });
@@ -473,9 +625,9 @@ export function renderStandaloneSvg(
     `<rect x="${chartX + 0.5}" y="${chartY + 0.5}" width="${chartBoxW - 1}" height="${chartBoxH - 1}" rx="10" ry="10" fill="none" stroke="${theme.cardBorder}" stroke-width="1"/>`,
   );
 
-  // Editorial Legend footer (displays field values when colorByField is active!)
+  // Editorial Legend footer (displays field values + charms when colorByField is active)
   if (showLegend) {
-    const legendY = chartY + chartBoxH + 24;
+    const legendY = chartY + chartBoxH + (isTightPreset ? 20 : 24);
     let cursorX = chartX + 4;
     if (legend.title) {
       const titleLabel = `${legend.title}:`;

@@ -611,12 +611,23 @@ export function duplicateItemById(items: GanttItem[], id: string): {
 export function getProjectDateBounds(
   items: GanttItem[],
   zoom: ZoomLevel,
+  tight = false,
 ): { startDay: number; endDay: number } {
   const rollup = computeRollup(items);
   const today = parseIsoToEpochDay(todayIso())!;
 
   const rawStart = rollup.start ? (parseIsoToEpochDay(rollup.start) ?? today - 7) : today - 7;
   const rawEnd = rollup.end ? (parseIsoToEpochDay(rollup.end) ?? today + 28) : today + 28;
+
+  if (tight) {
+    const span = Math.max(1, rawEnd - rawStart + 1);
+    const padBefore = span > 120 ? 3 : 1;
+    const padAfter = span > 120 ? 5 : 2;
+    return {
+      startDay: rawStart - padBefore,
+      endDay: rawEnd + 1 + padAfter,
+    };
+  }
 
   const padBefore = zoom === 'day' ? 4 : zoom === 'week' ? 7 : zoom === 'month' ? 14 : 28;
   const padAfter = zoom === 'day' ? 10 : zoom === 'week' ? 21 : zoom === 'month' ? 35 : 60;

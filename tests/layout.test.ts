@@ -87,4 +87,19 @@ describe('computeChartLayout', () => {
     expect(layout.rowHeight).toBe(34);
     expect(layout.weekendBands).toHaveLength(0);
   });
+
+  it('extends endDay and axis ticks to fill minTimelineWidth on wide viewports', () => {
+    const quarterProject: GanttProject = {
+      ...fixtureProject,
+      settings: { ...fixtureProject.settings, zoom: 'quarter' },
+    };
+    const wideLayout = computeChartLayout(quarterProject, {
+      minTimelineWidth: 2000,
+      todayOverride: '2026-04-15',
+    });
+    expect(wideLayout.timelineWidth).toBeGreaterThanOrEqual(2000);
+    expect(wideLayout.bottomTicks[wideLayout.bottomTicks.length - 1].endDay).toBe(
+      wideLayout.endDay,
+    );
+  });
 });

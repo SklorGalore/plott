@@ -7,7 +7,7 @@ import {
 } from './dates';
 import { createColorResolver, createIconResolver, filterProjectItems } from './metadata';
 import { flattenVisibleRows, getProjectDateBounds } from './tree';
-import type { FilterState, FlatRow, GanttProject, ZoomLevel } from './types';
+import type { Density, FilterState, FlatRow, GanttProject, ZoomLevel } from './types';
 
 export const DAY_WIDTH_BY_ZOOM: Record<ZoomLevel, number> = {
   day: 36,
@@ -83,12 +83,30 @@ export interface ChartLayout {
 }
 
 export interface LayoutOptions {
-  /** Override dayWidth (e.g. fit-to-width) */
+  /** Override dayWidth (e.g. fit-to-width for PowerPoint / Report exports) */
   dayWidthOverride?: number;
+  /** Minimum pixel width for the timeline (extends endDay & ticks edge-to-edge) */
+  minTimelineWidth?: number;
+  /** Trim excess leading/trailing date padding for tight exports */
+  tightBounds?: boolean;
+  /** Override axis tick granularity (e.g. auto-picked for fitted exports) */
+  axisZoomOverride?: ZoomLevel;
+  /** Override row density (e.g. compact rows for slides/reports) */
+  densityOverride?: Density;
   /** Override "today" for deterministic tests */
   todayOverride?: string;
   /** Optional active filter state */
   filter?: FilterState;
+}
+
+/**
+ * Pick the most legible, non-overlapping axis tick granularity for a given dayWidth.
+ */
+export function pickBestTickZoom(dayWidth: number): ZoomLevel {
+  if (dayWidth >= 24) return 'day';
+  if (dayWidth >= 9.5) return 'week';
+  if (dayWidth >= 3.4) return 'month';
+  return 'quarter';
 }
 
 /**
@@ -279,31 +297,45 @@ export function computeChartLayout(
   const colorResolver = createColorResolver(project);
   const iconResolver = createIconResolver(project);
   const rows = flattenVisibleRows(filtered.items, 'indigo', colorResolver, iconResolver);
-  const { startDay, endDay } = getProjectDateBounds(
+  const rawBounds = getProjectDateBounds(
     filtered.items.length > 0 ? filtered.items : items,
     settings.zoom,
+    Boolean(options.tightBounds),
   );
-  const totalDays = Math.max(1, endDay - startDay);
   const dayWidth = options.dayWidthOverride ?? DAY_WIDTH_BY_ZOOM[settings.zoom];
+  const axisZoom = options.axisZoomOverride ?? settings.zoom;
+  const effectiveDensity = options.densityOverride ?? settings.density;
+
+  const startDay = rawBounds.startDay;
+  let endDay = rawBounds.endDay;
+  if (!options.tightBounds) {
+    const minPx = Math.max(640, options.minTimelineWidth ?? 640);
+    const minDaysForWidth = Math.ceil(minPx / dayWidth);
+    endDay = Math.max(rawBounds.endDay, startDay + minDaysForWidth);
+  }
+  const totalDays = Math.max(1, endDay - startDay);
 
   const topHeaderHeight = 26;
   const bottomHeaderHeight = 30;
   const headerHeight = topHeaderHeight + bottomHeaderHeight;
-  const rowHeight = settings.density === 'compact' ? 34 : 42;
-  const barHeight = settings.density === 'compact' ? 19 : 24;
-  const subtaskBarHeight = settings.density === 'compact' ? 15 : 19;
-  const milestoneSize = settings.density === 'compact' ? 12 : 14;
+  const rowHeight = effectiveDensity === 'compact' ? 34 : 42;
+  const barHeight = effectiveDensity === 'compact' ? 19 : 24;
+  const subtaskBarHeight = effectiveDensity === 'compact' ? 15 : 19;
+  const milestoneSize = effectiveDensity === 'compact' ? 12 : 14;
 
-  const timelineWidth = Math.max(640, Math.ceil(totalDays * dayWidth));
-  const bodyHeight = Math.max(rowHeight * 4, rows.length * rowHeight);
+  const timelineWidth = Math.max(240, Math.ceil(totalDays * dayWidth));
+  const bodyHeight = Math.max(
+    options.tightBounds ? rowHeight : rowHeight * 4,
+    rows.length * rowHeight,
+  );
 
-  const { topTicks, bottomTicks } = generateTimelineTicks(startDay, endDay, settings.zoom);
+  const { topTicks, bottomTicks } = generateTimelineTicks(startDay, endDay, axisZoom);
 
   const dayToX = (epochDay: number) => (epochDay - startDay) * dayWidth;
 
   // Weekend shading bands (coalesce Saturday+Sunday into single clean rectangles)
   const weekendBands: WeekendBand[] = [];
-  if (settings.showWeekends && (settings.zoom === 'day' || settings.zoom === 'week')) {
+  if (settings.showWeekends && (axisZoom === 'day' || axisZoom === 'week')) {
     let d = startDay;
     while (d < endDay) {
       if (isWeekendEpochDay(d)) {

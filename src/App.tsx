@@ -25,9 +25,18 @@ function Workspace() {
     redo,
   } = useGanttStore();
 
+  const [timelineViewportWidth, setTimelineViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? Math.max(960, window.innerWidth - 310) : 1200,
+  );
+
   const layout = useMemo(
-    () => computeChartLayout(project, { filter }),
-    [project, filter],
+    () =>
+      computeChartLayout(project, {
+        filter,
+        // Always fill the full right pane edge-to-edge plus comfortable future drag room
+        minTimelineWidth: timelineViewportWidth + 240,
+      }),
+    [project, filter, timelineViewportWidth],
   );
   const theme = THEME_TOKENS[project.settings.theme];
 
@@ -46,6 +55,23 @@ function Workspace() {
   const sidebarScrollRef = useRef<HTMLDivElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const syncingScrollRef = useRef<'none' | 'sidebar' | 'timeline'>('none');
+
+  // Keep timeline width synced with viewport / window / sidebar resizes
+  useEffect(() => {
+    const el = timelineScrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientWidth > 0) setTimelineViewportWidth(el.clientWidth);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(measure);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
 
   // Synchronized vertical scroll between sidebar and timeline
   const handleSidebarScroll = useCallback(() => {

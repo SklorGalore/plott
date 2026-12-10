@@ -171,24 +171,32 @@ export interface FlatRow {
   isSummary: boolean;
 }
 
+export type ExportPreset = 'auto' | 'slide-16-9' | 'report' | 'compact';
+
 export interface ExportOptions {
+  preset: ExportPreset;
   format: 'svg' | 'png';
   scale: 1 | 2 | 3;
   background: 'card' | 'transparent';
   includeHeader: boolean;
   includeLegend: boolean;
   useActiveFilter: boolean;
+  tightBounds: boolean;
+  compactRows: boolean;
   sidebarWidth: number;
   padding: number;
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
+  preset: 'auto',
   format: 'svg',
   scale: 2,
   background: 'card',
   includeHeader: true,
   includeLegend: true,
   useActiveFilter: true,
+  tightBounds: false,
+  compactRows: false,
   sidebarWidth: 320,
   padding: 28,
 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderStandaloneSvg } from '@/core/renderSvg';
+import { getSvgDimensions, renderStandaloneSvg } from '@/core/renderSvg';
 import { createDefaultProject, PROJECT_TEMPLATES } from '@/core/templates';
 
 describe('renderStandaloneSvg', () => {
@@ -59,5 +59,21 @@ describe('renderStandaloneSvg', () => {
     expect(svg).not.toContain('rx="14"');
     expect(svg).toContain('#0F1218'); // dark theme surface
     expect(svg).not.toContain('Milestone</text>');
+  });
+
+  it('fits PowerPoint 16:9 and Report presets tightly to their target slide/page widths', () => {
+    const project = createDefaultProject();
+    const autoDims = getSvgDimensions(renderStandaloneSvg(project, { preset: 'auto' }));
+    const slideDims = getSvgDimensions(
+      renderStandaloneSvg(project, { preset: 'slide-16-9', compactRows: true }),
+    );
+    const reportDims = getSvgDimensions(
+      renderStandaloneSvg(project, { preset: 'report', compactRows: true }),
+    );
+
+    expect(slideDims.width).toBeLessThanOrEqual(1650);
+    expect(slideDims.height).toBeLessThan(autoDims.height);
+    expect(reportDims.width).toBeLessThanOrEqual(1160);
+    expect(reportDims.width).toBeLessThan(slideDims.width);
   });
 });
