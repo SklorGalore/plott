@@ -1,0 +1,2351 @@
+import { getIconElementsSync } from './icons';
+import type { LayoutOptions } from './layout';
+import {
+  filterProjectItems,
+  normalizeDateRange,
+  sortProjectItems,
+} from './metadata';
+import { PALETTES, THEME_TOKENS } from './themes';
+import {
+  DEFAULT_EXPORT_OPTIONS,
+  type DateRangeFilter,
+  type ExportOptions,
+  type GanttItem,
+  type GanttProject,
+  type SortState,
+} from './types';
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeJsonForScript(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function collectEmbeddedIcons(project: GanttProject, items: GanttItem[]): Record<string, string[]> {
+  const names = new Set<string>();
+  function walk(list: GanttItem[]) {
+    for (const item of list) {
+      if (item.icon) names.add(item.icon);
+      if (item.type === 'group') walk(item.children);
+      else if (item.type === 'task' && item.children) walk(item.children);
+    }
+  }
+  walk(items);
+  const iconFieldMap = project.settings.iconFieldMap ?? {};
+  for (const fieldVals of Object.values(iconFieldMap)) {
+    for (const icon of Object.values(fieldVals)) {
+      if (icon) names.add(icon);
+    }
+  }
+
+  const embedded: Record<string, string[]> = {};
+  for (const name of names) {
+    const key = name.trim().toLowerCase().replace(/[\s_]+/g, '-');
+    const elements = getIconElementsSync(name);
+    if (elements) {
+      embedded[key] = elements;
+    }
+  }
+  return embedded;
+}
+
+interface HtmlViewerPayload {
+  project: GanttProject;
+  initialDateRange: DateRangeFilter | null;
+  initialSort: SortState | null;
+  ui: {
+    includeHeader: boolean;
+    includeLegend: boolean;
+    sharpCorners: boolean;
+    barLabels: ExportOptions['barLabels'];
+  };
+  themes: typeof THEME_TOKENS;
+  paletteColors: (typeof PALETTES)[keyof typeof PALETTES]['colors'];
+  paletteId: GanttProject['settings']['palette'];
+  icons: Record<string, string[]>;
+}
+
+/**
+ * Generates a self-contained, offline-ready, interactive read-only Gantt HTML viewer.
+ * Recipients can double-click the .html file in any browser with zero dependencies to
+ * scroll (2D virtualized for 4,000+ entries across decades), zoom (Day–Decade), expand/collapse
+ * groups, search, filter metadata, sort columns, adjust date ranges, re-color by field,
+ * and inspect task details & clickable dependency links.
+ */
+export function renderStandaloneHtml(
+  project: GanttProject,
+  partialOptions: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
+): string {
+  const options: ExportOptions = {
+    ...DEFAULT_EXPORT_OPTIONS,
+    ...partialOptions,
+  };
+
+  // Resolve effective export date range (explicit custom range takes precedence over active view filter)
+  const explicitExportRange: DateRangeFilter | undefined =
+    options.dateRangeMode === 'custom' &&
+    (options.customStartDate.trim() || options.customEndDate.trim())
+      ? {
+          start: options.customStartDate.trim() || null,
+          end: options.customEndDate.trim() || null,
+          hideOutside: options.hideOutsideDateRange,
+        }
+      : undefined;
+
+  const activeFilter = options.useActiveFilter ? layoutOptions.filter : undefined;
+  const effectiveRange = explicitExportRange ?? activeFilter?.dateRange;
+  const normalizedRange = normalizeDateRange(effectiveRange);
+  const hasRange = normalizedRange.start !== null || normalizedRange.end !== null;
+
+  // Bake active filter / custom date-range pruning into exported items so filtered-out rows are never leaked
+  const filterForExport =
+    activeFilter || explicitExportRange
+      ? {
+          query: activeFilter?.query ?? '',
+          fields: activeFilter?.fields ?? {},
+          dateRange: effectiveRange,
+        }
+      : undefined;
+
+  const filtered = filterProjectItems(project.items, filterForExport);
+  const sortedItems = sortProjectItems(filtered.items, layoutOptions.sort);
+
+  const exportProject: GanttProject = {
+    title: project.title,
+    subtitle: project.subtitle,
+    settings: {
+      ...project.settings,
+      density: options.compactRows ? 'compact' : project.settings.density,
+      visibleColumns: options.includeColumns ? [...(project.settings.visibleColumns ?? [])] : [],
+      showLegend: options.includeLegend && project.settings.showLegend,
+    },
+    items: sortedItems,
+  };
+
+  const payload: HtmlViewerPayload = {
+    project: exportProject,
+    initialDateRange: hasRange ? normalizedRange : null,
+    initialSort: layoutOptions.sort ?? null,
+    ui: {
+      includeHeader: options.includeHeader,
+      includeLegend: options.includeLegend,
+      sharpCorners: options.sharpCorners,
+      barLabels: options.barLabels,
+    },
+    themes: THEME_TOKENS,
+    paletteColors: PALETTES[project.settings.palette].colors,
+    paletteId: project.settings.palette,
+    icons: collectEmbeddedIcons(exportProject, sortedItems),
+  };
+
+  const isDark = project.settings.theme === 'dark';
+  const titleEsc = escapeHtml(project.title);
+  const payloadJson = safeJsonForScript(payload);
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${titleEsc} — Plott Interactive Viewer</title>
+  <style>
+    :root {
+      color-scheme: ${isDark ? 'dark' : 'light'};
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      font-size: 12px;
+    }
+    .pg-app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+    }
+    .pg-topbar {
+      min-height: 52px;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--divider);
+      background: var(--cardBg);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .pg-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1 1 220px;
+    }
+    .pg-logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: var(--logoBg);
+      border: 1px solid var(--divider);
+    }
+    .pg-title-wrap { min-width: 0; }
+    .pg-title {
+      font-size: 14px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--textPrimary);
+    }
+    .pg-subtitle {
+      font-size: 11px;
+      color: var(--textSecondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 1px;
+    }
+    .pg-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--divider);
+      color: var(--textMuted);
+      background: var(--headerBg);
+      white-space: nowrap;
+    }
+    .pg-seg {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 8px;
+      border: 1px solid var(--divider);
+      background: var(--canvasBg);
+      gap: 2px;
+    }
+    .pg-seg button {
+      border: 0;
+      background: transparent;
+      color: var(--textSecondary);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .pg-seg button:hover { color: var(--textPrimary); }
+    .pg-seg button.active {
+      background: var(--cardBg);
+      color: var(--textPrimary);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+    }
+    .pg-btn {
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--textSecondary);
+      background: var(--cardBg);
+      border: 1px solid var(--divider);
+      border-radius: 8px;
+      padding: 4px 9px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .pg-btn:hover { color: var(--textPrimary); border-color: var(--accent); }
+    .pg-btn.active {
+      color: var(--accent);
+      border-color: var(--accent);
+      background: var(--rowSelectedBg);
+    }
+    .pg-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .pg-filterbar {
+      min-height: 40px;
+      padding: 6px 16px;
+      border-bottom: 1px solid var(--divider);
+      background: var(--headerBg);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .pg-input, .pg-select {
+      font: inherit;
+      font-size: 11.5px;
+      color: var(--textPrimary);
+      background: var(--cardBg);
+      border: 1px solid var(--divider);
+      border-radius: 8px;
+      padding: 4px 8px;
+      outline: none;
+    }
+    .pg-input:focus, .pg-select:focus { border-color: var(--accent); }
+    .pg-search { width: 200px; }
+    .pg-pop-wrap { position: relative; }
+    .pg-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 60;
+      background: var(--cardBg);
+      border: 1px solid var(--divider);
+      border-radius: 12px;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.22);
+      padding: 10px;
+      min-width: 240px;
+      color: var(--textPrimary);
+    }
+    .pg-popover.right { left: auto; right: 0; }
+    .pg-popover.hidden { display: none; }
+    .pg-pop-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--textMuted);
+      margin-bottom: 6px;
+    }
+    .pg-check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 11.5px;
+    }
+    .pg-check-row:hover { background: var(--rowHoverBg); }
+    .pg-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--accent);
+      background: var(--rowSelectedBg);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    .pg-chip button {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 12px;
+      line-height: 1;
+    }
+    .pg-main {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+      background: var(--cardBg);
+    }
+    .pg-sidebar {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--divider);
+      background: var(--sidebarBg);
+      user-select: none;
+    }
+    .pg-sidebar-hdr {
+      flex-shrink: 0;
+      display: flex;
+      align-items: flex-end;
+      border-bottom: 1px solid var(--divider);
+      background: var(--headerBg);
+    }
+    .pg-hdr-btn {
+      border: 0;
+      background: transparent;
+      color: var(--textMuted);
+      font: inherit;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 0;
+      min-width: 0;
+    }
+    .pg-hdr-btn:hover, .pg-hdr-btn.active { color: var(--accent); }
+    .pg-sidebar-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    .pg-row {
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid var(--gridLine);
+      cursor: pointer;
+      position: relative;
+    }
+    .pg-row-name-cell {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      padding-right: 8px;
+      position: relative;
+    }
+    .pg-row-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+    .pg-collapse-btn {
+      width: 16px;
+      height: 16px;
+      border: 0;
+      background: transparent;
+      color: var(--textSecondary);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-right: 4px;
+      padding: 0;
+      flex-shrink: 0;
+      font-size: 10px;
+    }
+    .pg-collapse-btn.empty { opacity: 0; pointer-events: none; }
+    .pg-meta-cell {
+      width: 84px;
+      flex-shrink: 0;
+      height: 100%;
+      padding: 0 6px;
+      border-left: 1px solid var(--gridLine);
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      font-size: 11px;
+      color: var(--textSecondary);
+      font-variant-numeric: tabular-nums;
+    }
+    .pg-meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pg-date-cell {
+      width: 58px;
+      flex-shrink: 0;
+      height: 100%;
+      padding-right: 8px;
+      border-left: 1px solid var(--gridLine);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      font-size: 10.5px;
+      color: var(--textMuted);
+      font-variant-numeric: tabular-nums;
+    }
+    .pg-splitter {
+      width: 4px;
+      margin-left: -2px;
+      cursor: col-resize;
+      z-index: 10;
+      flex-shrink: 0;
+    }
+    .pg-splitter:hover { background: var(--accent); opacity: 0.45; }
+    .pg-timeline {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+    }
+    .pg-axis-scroll {
+      flex-shrink: 0;
+      overflow: hidden;
+      border-bottom: 1px solid var(--divider);
+      background: var(--headerBg);
+    }
+    .pg-body-scroll {
+      flex: 1;
+      overflow: auto;
+      position: relative;
+    }
+    .pg-inspector {
+      width: 320px;
+      flex-shrink: 0;
+      border-left: 1px solid var(--divider);
+      background: var(--sidebarBg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 20;
+    }
+    .pg-inspector.hidden { display: none; }
+    .pg-insp-hdr {
+      height: 44px;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--divider);
+      background: var(--headerBg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      font-weight: 650;
+      font-size: 12px;
+    }
+    .pg-insp-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .pg-insp-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--textMuted);
+      margin-bottom: 4px;
+    }
+    .pg-insp-box {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--gridLine);
+      background: var(--headerBg);
+      font-size: 12px;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .pg-dep-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--divider);
+      background: var(--cardBg);
+      color: var(--textPrimary);
+      font-size: 11px;
+      cursor: pointer;
+      max-width: 100%;
+    }
+    .pg-dep-link:hover { border-color: var(--accent); color: var(--accent); }
+    .pg-legend {
+      flex-shrink: 0;
+      padding: 6px 16px;
+      border-top: 1px solid var(--divider);
+      background: var(--headerBg);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      font-size: 11px;
+      color: var(--textSecondary);
+    }
+    .pg-legend.hidden { display: none; }
+    .pg-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .pg-tooltip {
+      position: fixed;
+      z-index: 80;
+      pointer-events: none;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #111827;
+      color: #F9FAFB;
+      border: 1px solid rgba(255,255,255,0.14);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+      font-size: 11px;
+      line-height: 1.4;
+      max-width: 300px;
+      display: none;
+    }
+    .pg-num { font-variant-numeric: tabular-nums; }
+    @media print {
+      .pg-filterbar, .pg-controls, .pg-inspector, .pg-tooltip { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div id="pg-app" class="pg-app">
+    <header id="pg-topbar" class="pg-topbar">
+      <div class="pg-brand">
+        <div class="pg-logo" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none">
+            <rect x="2" y="3.5" width="9" height="3" rx="1.5" fill="#818CF8" />
+            <rect x="6" y="8.5" width="12" height="3" rx="1.5" fill="#2DD4BF" />
+            <rect x="9" y="13.5" width="7" height="3" rx="1.5" fill="#FB7185" />
+          </svg>
+        </div>
+        <div class="pg-title-wrap">
+          <div id="pg-title" class="pg-title">${titleEsc}</div>
+          <div id="pg-subtitle" class="pg-subtitle">${project.subtitle ? escapeHtml(project.subtitle) : ''}</div>
+        </div>
+        <span class="pg-badge">Read-Only</span>
+      </div>
+
+      <div class="pg-controls">
+        <div class="pg-seg" id="pg-zoom-seg" role="group" aria-label="Zoom level">
+          <button type="button" data-zoom="day">Day</button>
+          <button type="button" data-zoom="week">Week</button>
+          <button type="button" data-zoom="month">Month</button>
+          <button type="button" data-zoom="quarter">Quarter</button>
+          <button type="button" data-zoom="year">Year</button>
+          <button type="button" data-zoom="decade">Decade</button>
+        </div>
+
+        <button id="pg-today-btn" class="pg-btn" type="button" title="Jump to Today (T)">Today</button>
+        <button id="pg-expand-all" class="pg-btn" type="button" title="Expand all phases">Expand</button>
+        <button id="pg-collapse-all" class="pg-btn" type="button" title="Collapse all phases">Collapse</button>
+
+        <div class="pg-pop-wrap">
+          <button id="pg-view-btn" class="pg-btn" type="button">Display</button>
+          <div id="pg-view-pop" class="pg-popover right hidden">
+            <div class="pg-pop-title">Display Options</div>
+            <label class="pg-check-row"><span>Compact rows</span><input type="checkbox" id="pg-opt-compact" /></label>
+            <label class="pg-check-row"><span>Dependency arrows</span><input type="checkbox" id="pg-opt-deps" /></label>
+            <label class="pg-check-row"><span>Progress fills</span><input type="checkbox" id="pg-opt-progress" /></label>
+            <label class="pg-check-row"><span>Weekend shading</span><input type="checkbox" id="pg-opt-weekends" /></label>
+            <label class="pg-check-row"><span>Assignees / tags</span><input type="checkbox" id="pg-opt-assignees" /></label>
+          </div>
+        </div>
+
+        <button id="pg-theme-btn" class="pg-btn" type="button" title="Toggle light / dark theme">Theme</button>
+        <button id="pg-print-btn" class="pg-btn" type="button" title="Print view">Print</button>
+      </div>
+    </header>
+
+    <div class="pg-filterbar">
+      <div class="pg-controls">
+        <input id="pg-search" class="pg-input pg-search" type="search" placeholder="Search tasks, metadata… (/)" aria-label="Search tasks and metadata" />
+
+        <div class="pg-pop-wrap">
+          <button id="pg-cols-btn" class="pg-btn" type="button">Columns</button>
+          <div id="pg-cols-pop" class="pg-popover hidden"></div>
+        </div>
+
+        <div class="pg-pop-wrap">
+          <button id="pg-filter-btn" class="pg-btn" type="button">Filter</button>
+          <div id="pg-filter-pop" class="pg-popover hidden" style="min-width: 310px;"></div>
+        </div>
+
+        <div class="pg-pop-wrap">
+          <button id="pg-range-btn" class="pg-btn" type="button">Date Range</button>
+          <div id="pg-range-pop" class="pg-popover hidden" style="width: 270px;">
+            <div class="pg-pop-title" style="display:flex;justify-content:space-between;align-items:center;">
+              <span>Viewing Date Range</span>
+              <button id="pg-range-reset" type="button" style="border:0;background:none;color:var(--accent);cursor:pointer;font-size:11px;font-weight:600;text-transform:none;">Reset</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+              <div>
+                <div style="font-size:10px;color:var(--textMuted);margin-bottom:2px;">From</div>
+                <input id="pg-range-start" class="pg-input" type="date" aria-label="Start date" style="width:100%;" />
+              </div>
+              <div>
+                <div style="font-size:10px;color:var(--textMuted);margin-bottom:2px;">To</div>
+                <input id="pg-range-end" class="pg-input" type="date" aria-label="End date" style="width:100%;" />
+              </div>
+            </div>
+            <label class="pg-check-row">
+              <span>Only show items in range</span>
+              <input id="pg-range-hide" type="checkbox" checked />
+            </label>
+          </div>
+        </div>
+
+        <div id="pg-active-chips" class="pg-controls"></div>
+        <span id="pg-count-label" style="font-size:11px;color:var(--textMuted);" class="pg-num"></span>
+      </div>
+
+      <div class="pg-controls">
+        <label for="pg-color-by" style="font-size:11px;color:var(--textMuted);">Color by</label>
+        <select id="pg-color-by" class="pg-select" aria-label="Color bars by field"></select>
+      </div>
+    </div>
+
+    <main class="pg-main">
+      <aside id="pg-sidebar" class="pg-sidebar">
+        <div id="pg-sidebar-hdr" class="pg-sidebar-hdr"></div>
+        <div id="pg-sidebar-scroll" class="pg-sidebar-scroll">
+          <div id="pg-sidebar-spacer" style="position:relative;">
+            <div id="pg-sidebar-rows"></div>
+          </div>
+        </div>
+      </aside>
+
+      <div id="pg-splitter" class="pg-splitter" title="Drag to resize sidebar"></div>
+
+      <section class="pg-timeline">
+        <div id="pg-axis-scroll" class="pg-axis-scroll">
+          <div id="pg-axis-spacer" style="position:relative;"></div>
+        </div>
+        <div id="pg-body-scroll" class="pg-body-scroll">
+          <div id="pg-body-spacer" style="position:relative;"></div>
+        </div>
+      </section>
+
+      <aside id="pg-inspector" class="pg-inspector hidden" aria-label="Item details">
+        <div class="pg-insp-hdr">
+          <span id="pg-insp-kind">Details</span>
+          <button id="pg-insp-close" class="pg-btn" type="button" style="padding:2px 6px;">✕</button>
+        </div>
+        <div id="pg-insp-body" class="pg-insp-body"></div>
+      </aside>
+    </main>
+
+    <footer id="pg-legend" class="pg-legend"></footer>
+    <div id="pg-tooltip" class="pg-tooltip"></div>
+  </div>
+
+  <script id="plott-data" type="application/json">${payloadJson}</script>
+  <script>
+  (function () {
+    'use strict';
+    var dataEl = document.getElementById('plott-data');
+    if (!dataEl) return;
+    var DATA = JSON.parse(dataEl.textContent || '{}');
+    var PROJECT = DATA.project;
+    var THEMES = DATA.themes;
+    var PALETTE_COLORS = DATA.paletteColors;
+    var PALETTE_ID = DATA.paletteId;
+    var ICONS = DATA.icons || {};
+    var UI = DATA.ui || {};
+
+    var COLOR_TOKENS = ['indigo', 'teal', 'amber', 'rose', 'violet', 'emerald', 'coral', 'slate'];
+    var DAY_WIDTH = { day: 36, week: 19, month: 7.5, quarter: 3.2, year: 0.6, decade: 0.16 };
+    var MONTH_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var MONTH_LONG = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    var WEEKDAY_SHORT = ['S','M','T','W','T','F','S'];
+    var DAYS_IN_MONTH = [0,31,28,31,30,31,30,31,31,30,31,30,31];
+    var COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    var MS_PER_DAY = 86400000;
+    var ROW_OVERSCAN = 8;
+    var X_OVERSCAN = 360;
+
+    // --- Fast pure-integer date utilities ---
+    function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+    function daysFromCivil(y, m, d) {
+      var yr = m <= 2 ? y - 1 : y;
+      var era = Math.floor(yr / 400);
+      var yoe = yr - era * 400;
+      var doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+      var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+      return era * 146097 + doe - 719468;
+    }
+    function parseIso(iso) {
+      if (!iso || typeof iso !== 'string') return null;
+      var s = iso.trim();
+      if (s.length !== 10 || s.charCodeAt(4) !== 45 || s.charCodeAt(7) !== 45) return null;
+      var y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)), d = Number(s.slice(8, 10));
+      if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+      if (m < 1 || m > 12 || d < 1) return null;
+      var maxD = m === 2 && isLeap(y) ? 29 : DAYS_IN_MONTH[m];
+      if (d > maxD) return null;
+      return daysFromCivil(y, m, d);
+    }
+    function epochToParts(ep) {
+      var dt = new Date(ep * MS_PER_DAY);
+      return { year: dt.getUTCFullYear(), month: dt.getUTCMonth(), day: dt.getUTCDate(), weekday: dt.getUTCDay() };
+    }
+    function epochToIso(ep) {
+      var p = epochToParts(ep);
+      return p.year + '-' + String(p.month + 1).padStart(2, '0') + '-' + String(p.day).padStart(2, '0');
+    }
+    function isWeekend(ep) {
+      var wd = (((ep + 4) % 7) + 7) % 7;
+      return wd === 0 || wd === 6;
+    }
+    function todayIso() {
+      var n = new Date();
+      return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0');
+    }
+    function minIso(a, b) { return a <= b ? a : b; }
+    function maxIso(a, b) { return a >= b ? a : b; }
+    function formatShortDate(iso, withYear) {
+      var ep = parseIso(iso);
+      if (ep === null) return iso || '—';
+      var p = epochToParts(ep);
+      return withYear ? (MONTH_SHORT[p.month] + " '" + String(p.year).slice(-2)) : (MONTH_SHORT[p.month] + ' ' + p.day);
+    }
+    function startOfNextMonth(y, m) { return Math.floor(Date.UTC(y, m + 1, 1) / MS_PER_DAY); }
+    function startOfQuarter(y, q) { return Math.floor(Date.UTC(y, q * 3, 1) / MS_PER_DAY); }
+    function startOfYear(y) { return daysFromCivil(y, 1, 1); }
+    function startOfWeekMonday(ep) {
+      var wd = (((ep + 4) % 7) + 7) % 7;
+      return ep + (wd === 0 ? -6 : 1 - wd);
+    }
+    function pickZoomForSpan(spanDays) {
+      if (spanDays <= 180) return 'week';
+      if (spanDays <= 730) return 'month';
+      if (spanDays <= 2555) return 'quarter';
+      if (spanDays <= 9125) return 'year';
+      return 'decade';
+    }
+    function generateTicks(startDay, endDay, zoom) {
+      var top = [], bot = [];
+      if (endDay <= startDay) return { top: top, bot: bot };
+      if (zoom === 'day') {
+        var c = startDay;
+        while (c < endDay) {
+          var p = epochToParts(c), nx = Math.min(endDay, startOfNextMonth(p.year, p.month));
+          top.push({ startDay: c, endDay: nx, label: MONTH_LONG[p.month] + ' ' + p.year });
+          c = nx;
+        }
+        for (var d = startDay; d < endDay; d++) {
+          var pd = epochToParts(d);
+          bot.push({ startDay: d, endDay: d + 1, label: String(pd.day), subLabel: WEEKDAY_SHORT[pd.weekday], isMajor: pd.weekday === 1 });
+        }
+        return { top: top, bot: bot };
+      }
+      if (zoom === 'week') {
+        var cw = startDay;
+        while (cw < endDay) {
+          var pw = epochToParts(cw), nxw = Math.min(endDay, startOfNextMonth(pw.year, pw.month));
+          top.push({ startDay: cw, endDay: nxw, label: MONTH_LONG[pw.month] + ' ' + pw.year });
+          cw = nxw;
+        }
+        var wk = startOfWeekMonday(startDay);
+        while (wk < endDay) {
+          var we = wk + 7, pwk = epochToParts(wk);
+          bot.push({ startDay: Math.max(startDay, wk), endDay: Math.min(endDay, we), label: MONTH_SHORT[pwk.month] + ' ' + pwk.day, isMajor: true });
+          wk = we;
+        }
+        return { top: top, bot: bot };
+      }
+      if (zoom === 'month') {
+        var cy = startDay;
+        while (cy < endDay) {
+          var py = epochToParts(cy), ny = Math.min(endDay, startOfYear(py.year + 1));
+          top.push({ startDay: cy, endDay: ny, label: String(py.year) });
+          cy = ny;
+        }
+        var cm = startDay;
+        while (cm < endDay) {
+          var pm = epochToParts(cm), nm = Math.min(endDay, startOfNextMonth(pm.year, pm.month));
+          bot.push({ startDay: cm, endDay: nm, label: MONTH_SHORT[pm.month], isMajor: true });
+          cm = nm;
+        }
+        return { top: top, bot: bot };
+      }
+      if (zoom === 'quarter') {
+        var cyq = startDay;
+        while (cyq < endDay) {
+          var pyq = epochToParts(cyq), nyq = Math.min(endDay, startOfYear(pyq.year + 1));
+          top.push({ startDay: cyq, endDay: nyq, label: String(pyq.year) });
+          cyq = nyq;
+        }
+        var cq = startDay;
+        while (cq < endDay) {
+          var pq = epochToParts(cq), qi = Math.floor(pq.month / 3), nq = Math.min(endDay, startOfQuarter(pq.year, qi + 1));
+          bot.push({ startDay: cq, endDay: nq, label: 'Q' + (qi + 1), isMajor: true });
+          cq = nq;
+        }
+        return { top: top, bot: bot };
+      }
+      if (zoom === 'year') {
+        var cd = startDay;
+        while (cd < endDay) {
+          var pd2 = epochToParts(cd), ds = Math.floor(pd2.year / 10) * 10, nd = Math.min(endDay, startOfYear(ds + 10));
+          top.push({ startDay: cd, endDay: nd, label: ds + 's' });
+          cd = nd;
+        }
+        var cy2 = startDay;
+        while (cy2 < endDay) {
+          var py2 = epochToParts(cy2), ny2 = Math.min(endDay, startOfYear(py2.year + 1));
+          bot.push({ startDay: cy2, endDay: ny2, label: String(py2.year), isMajor: py2.year % 5 === 0 });
+          cy2 = ny2;
+        }
+        return { top: top, bot: bot };
+      }
+      var cdec = startDay;
+      while (cdec < endDay) {
+        var pdec = epochToParts(cdec), dstart = Math.floor(pdec.year / 10) * 10, ndec = Math.min(endDay, startOfYear(dstart + 10));
+        top.push({ startDay: cdec, endDay: ndec, label: dstart + 's' });
+        cdec = ndec;
+      }
+      var cs = startDay;
+      while (cs < endDay) {
+        var ps = epochToParts(cs), nb = Math.floor(ps.year / 5) * 5 + 5, ns = Math.min(endDay, startOfYear(nb));
+        bot.push({ startDay: cs, endDay: ns, label: String(ps.year), isMajor: ps.year % 10 === 0 });
+        cs = ns;
+      }
+      return { top: top, bot: bot };
+    }
+
+    // --- Color & Swatch helpers ---
+    var swatchCache = new Map();
+    function hexToRgb(h) {
+      var c = h.replace('#', '');
+      if (c.length === 3) c = c[0]+c[0]+c[1]+c[1]+c[2]+c[2];
+      return [parseInt(c.slice(0,2),16)||99, parseInt(c.slice(2,4),16)||102, parseInt(c.slice(4,6),16)||241];
+    }
+    function rgbToHex(r,g,b) {
+      function cl(n) { return Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2,'0'); }
+      return ('#' + cl(r) + cl(g) + cl(b)).toUpperCase();
+    }
+    function mix(a,b,t) { return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t]; }
+    function getSwatch(color, mode) {
+      var key = color + '|' + mode;
+      if (swatchCache.has(key)) return swatchCache.get(key);
+      var out;
+      if (PALETTE_COLORS[color]) {
+        var base = PALETTE_COLORS[color];
+        if (mode === 'light') {
+          out = base;
+        } else if (PALETTE_ID === 'monochrome' && color !== 'rose') {
+          out = Object.assign({}, base, { bar: '#A1A1AA', progress: '#D4D4D8', border: '#D4D4D8', textOnBar: '#090B0E', softBg: '#1F242E', softText: '#E4E4E7', summaryFill: '#D4D4D8' });
+        } else {
+          out = Object.assign({}, base, { softBg: '#1C2230', softText: '#E5E7EB' });
+        }
+      } else {
+        var rgb = hexToRgb(color || '#6366F1');
+        var lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+        var darkBase = lum < 0.15;
+        var prog = darkBase ? mix(rgb, [255,255,255], 0.22) : mix(rgb, [0,0,0], 0.22);
+        var sb = mode === 'light' ? mix(rgb, [255,255,255], 0.88) : mix(rgb, [15,18,24], 0.78);
+        var st = mode === 'light' ? mix(rgb, [0,0,0], 0.32) : mix(rgb, [255,255,255], 0.72);
+        out = {
+          label: color,
+          bar: rgbToHex(rgb[0],rgb[1],rgb[2]),
+          progress: rgbToHex(prog[0],prog[1],prog[2]),
+          border: rgbToHex(prog[0],prog[1],prog[2]),
+          textOnBar: lum > 0.62 ? '#111827' : '#FFFFFF',
+          softBg: rgbToHex(sb[0],sb[1],sb[2]),
+          softText: rgbToHex(st[0],st[1],st[2]),
+          summaryFill: rgbToHex(prog[0],prog[1],prog[2])
+        };
+      }
+      swatchCache.set(key, out);
+      return out;
+    }
+
+    function esc(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+    function estTextW(text, fs) {
+      var u = 0;
+      for (var i = 0; i < text.length; i++) {
+        var ch = text[i];
+        if ('ilI1|.,;:! '.indexOf(ch) !== -1) u += 0.34;
+        else if ('mwMW@'.indexOf(ch) !== -1) u += 0.86;
+        else if (ch >= 'A' && ch <= 'Z') u += 0.68;
+        else u += 0.56;
+      }
+      return Math.ceil(u * (fs || 11.5));
+    }
+    function renderIconHtml(icon, size, color) {
+      if (!icon) return '';
+      var k = icon.trim().toLowerCase().replace(/[\s_]+/g, '-');
+      var els = ICONS[k];
+      if (els) {
+        return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="'+color+'" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">' + els.join('') + '</svg>';
+      }
+      return '<span style="font-size:'+Math.max(10,Math.round(size*0.92))+'px;line-height:1;">' + esc(icon.trim().slice(0, 4)) + '</span>';
+    }
+    function renderIconSvg(icon, x, y, size, color) {
+      if (!icon) return '';
+      var k = icon.trim().toLowerCase().replace(/[\s_]+/g, '-');
+      var els = ICONS[k];
+      if (els) {
+        var sc = (size / 24).toFixed(4);
+        return '<g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+') scale('+sc+')" fill="none" stroke="'+color+'" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + els.join('') + '</g>';
+      }
+      return '<text x="'+(x+size/2).toFixed(1)+'" y="'+(y+size*0.82).toFixed(1)+'" text-anchor="middle" font-size="'+Math.max(9,Math.round(size*0.92))+'">' + esc(icon.trim().slice(0, 4)) + '</text>';
+    }
+
+    // --- Metadata & Tree Indexing ---
+    function getChildren(item) {
+      if (item.type === 'group') return item.children || [];
+      if (item.type === 'task') return item.children || [];
+      return [];
+    }
+    function getFieldVal(item, field) {
+      if (item.meta && item.meta[field] !== undefined && String(item.meta[field]).trim() !== '') {
+        return String(item.meta[field]).trim();
+      }
+      if (field === 'Assignee' && item.type !== 'group' && item.assignee && item.assignee.trim()) {
+        return item.assignee.trim();
+      }
+      return undefined;
+    }
+
+    var itemById = new Map();
+    var parentOfId = new Map();
+    var dependentsOf = new Map();
+    var initialCollapsed = new Set();
+
+    function indexTree(list, parentId) {
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        itemById.set(it.id, it);
+        if (parentId) parentOfId.set(it.id, parentId);
+        if (it.collapsed) initialCollapsed.add(it.id);
+        if (it.type !== 'group' && it.dependsOn) {
+          for (var j = 0; j < it.dependsOn.length; j++) {
+            var dep = it.dependsOn[j];
+            if (!dependentsOf.has(dep)) dependentsOf.set(dep, []);
+            dependentsOf.get(dep).push(it.id);
+          }
+        }
+        var ch = getChildren(it);
+        if (ch.length > 0) indexTree(ch, it.id);
+      }
+    }
+    indexTree(PROJECT.items, null);
+
+    function collectFields(items, extraCols) {
+      var sets = new Map(), keys = [];
+      function ensure(k) { if (!sets.has(k)) { sets.set(k, new Set()); keys.push(k); } return sets.get(k); }
+      (extraCols || []).forEach(function (c) { if (c && c.trim()) ensure(c.trim()); });
+      var hasAssignee = false, assignees = new Set();
+      function walk(list) {
+        for (var i = 0; i < list.length; i++) {
+          var it = list[i];
+          if (it.meta) {
+            var ents = Object.entries(it.meta);
+            for (var e = 0; e < ents.length; e++) {
+              var k = ents[e][0].trim(), v = String(ents[e][1] || '').trim();
+              if (!k) continue;
+              var s = ensure(k);
+              if (v) s.add(v);
+            }
+          }
+          if (it.type !== 'group' && it.assignee && it.assignee.trim()) {
+            hasAssignee = true; assignees.add(it.assignee.trim());
+          }
+          var ch = getChildren(it);
+          if (ch.length > 0) walk(ch);
+        }
+      }
+      walk(items);
+      var out = keys.map(function (name) {
+        return { name: name, values: Array.from(sets.get(name)).sort(COLLATOR.compare) };
+      });
+      if (hasAssignee && !sets.has('Assignee')) {
+        out.push({ name: 'Assignee', values: Array.from(assignees).sort(COLLATOR.compare), isBuiltIn: true });
+      }
+      return out;
+    }
+    var ALL_FIELDS = collectFields(PROJECT.items, PROJECT.settings.visibleColumns);
+
+    function inferColorToken(val, idx) {
+      var l = val.toLowerCase();
+      if (/\\b(forced|emergency|outage|critical|blocked|overdue|high risk|fail|red)\\b/.test(l)) return 'rose';
+      if (/\\b(pending|requested|review|at risk|hold|derate|partial|medium|warn|amber)\\b/.test(l)) return 'amber';
+      if (/\\b(approved|scheduled|confirmed|complete|completed|done|active|ok|green)\\b/.test(l)) return 'emerald';
+      if (/\\b(planned|draft|proposed|normal|standard)\\b/.test(l)) return 'indigo';
+      if (/\\b(500\\s*kv|765\\s*kv)\\b/.test(l)) return 'rose';
+      if (/\\b(345\\s*kv)\\b/.test(l)) return 'indigo';
+      if (/\\b(230\\s*kv)\\b/.test(l)) return 'teal';
+      if (/\\b(138\\s*kv|115\\s*kv)\\b/.test(l)) return 'amber';
+      return COLOR_TOKENS[idx % COLOR_TOKENS.length];
+    }
+    function buildFieldMapping(field, values) {
+      var overrides = (PROJECT.settings.colorFieldMap && PROJECT.settings.colorFieldMap[field]) || {};
+      var used = new Set(), map = {};
+      for (var i = 0; i < values.length; i++) {
+        if (overrides[values[i]]) map[values[i]] = overrides[values[i]];
+      }
+      var fb = 0;
+      for (var j = 0; j < values.length; j++) {
+        var v = values[j];
+        if (map[v]) continue;
+        var cand = inferColorToken(v, j);
+        if (used.has(cand) && used.size < COLOR_TOKENS.length) {
+          while (used.has(COLOR_TOKENS[fb % COLOR_TOKENS.length])) fb++;
+          cand = COLOR_TOKENS[fb % COLOR_TOKENS.length];
+        }
+        used.add(cand); map[v] = cand;
+      }
+      return map;
+    }
+
+    // --- Interactive Viewer State ---
+    var state = {
+      theme: PROJECT.settings.theme || 'light',
+      zoom: PROJECT.settings.zoom || 'week',
+      compact: PROJECT.settings.density === 'compact',
+      showWeekends: PROJECT.settings.showWeekends !== false,
+      showToday: PROJECT.settings.showToday !== false,
+      showProgress: PROJECT.settings.showProgress !== false,
+      showAssignees: PROJECT.settings.showAssignees !== false,
+      showDependencies: PROJECT.settings.showDependencies !== false,
+      visibleColumns: (PROJECT.settings.visibleColumns || []).slice(),
+      colorByField: PROJECT.settings.colorByField || null,
+      query: '',
+      fieldFilters: {},
+      dateRange: DATA.initialDateRange ? Object.assign({}, DATA.initialDateRange) : { start: null, end: null, hideOutside: true },
+      sort: DATA.initialSort ? Object.assign({}, DATA.initialSort) : null,
+      collapsed: new Set(initialCollapsed),
+      selectedId: null,
+      hoveredId: null,
+      sidebarWidth: 310,
+      scrollTop: 0,
+      scrollLeft: 0,
+      vpW: 1000,
+      vpH: 700,
+      filterTab: ALL_FIELDS.length > 0 ? ALL_FIELDS[0].name : '',
+      filterValQuery: ''
+    };
+
+    var layout = null;
+    var geomById = new Map();
+
+    function applyThemeVars() {
+      var t = THEMES[state.theme] || THEMES.light;
+      var root = document.documentElement;
+      root.style.colorScheme = state.theme;
+      var vars = {
+        '--canvasBg': t.canvasBg, '--cardBg': t.cardBg, '--headerBg': t.headerBg,
+        '--sidebarBg': t.sidebarBg, '--rowAltBg': t.rowAltBg, '--rowHoverBg': t.rowHoverBg,
+        '--rowSelectedBg': t.rowSelectedBg, '--gridLine': t.gridLine, '--divider': t.divider,
+        '--textPrimary': t.textPrimary, '--textSecondary': t.textSecondary, '--textMuted': t.textMuted,
+        '--accent': t.dependencyLineActive, '--logoBg': state.theme === 'dark' ? '#181D27' : '#18181B'
+      };
+      for (var k in vars) root.style.setProperty(k, vars[k]);
+      document.body.style.background = t.canvasBg;
+      document.body.style.color = t.textPrimary;
+    }
+
+    // --- Filter, Sort, Rollup & Layout Pipeline ---
+    function parseLeadingNum(v) {
+      var m = /^\\s*([+-]?\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:[a-zA-Z%°/]*)\\s*$/.exec(v);
+      if (!m) return null;
+      var n = Number(m[1].replace(/,/g, ''));
+      return Number.isFinite(n) ? n : null;
+    }
+    function isEmptyVal(v) {
+      if (!v) return true;
+      var t = v.trim();
+      return t === '' || t === '—' || t === '-' || t === '–';
+    }
+    function computeRollup(items, cache) {
+      var start = null, end = null, pSum = 0, pCnt = 0;
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (it.type === 'milestone') {
+          start = start ? minIso(start, it.date) : it.date;
+          end = end ? maxIso(end, it.date) : it.date;
+        } else if (it.type === 'task') {
+          var ch = it.children && it.children.length > 0 ? it.children : null;
+          var cr = ch ? (cache.get(it.id) || computeRollup(ch, cache)) : null;
+          if (ch && !cache.has(it.id)) cache.set(it.id, cr);
+          var es = cr && cr.start ? minIso(it.start, cr.start) : it.start;
+          var ee = cr && cr.end ? maxIso(it.end, cr.end) : it.end;
+          start = start ? minIso(start, es) : es;
+          end = end ? maxIso(end, ee) : ee;
+          if (cr && cr.pCnt > 0) { pSum += cr.pSum; pCnt += cr.pCnt; }
+          else { pSum += (it.progress || 0); pCnt += 1; }
+        } else if (it.type === 'group') {
+          var gr = cache.get(it.id) || computeRollup(it.children || [], cache);
+          if (!cache.has(it.id)) cache.set(it.id, gr);
+          if (gr.start) start = start ? minIso(start, gr.start) : gr.start;
+          if (gr.end) end = end ? maxIso(end, gr.end) : gr.end;
+          pSum += gr.pSum; pCnt += gr.pCnt;
+        }
+      }
+      return { start: start, end: end, pSum: pSum, pCnt: pCnt };
+    }
+
+    function filterItems(items) {
+      var totalLeaves = 0, matchedLeaves = 0;
+      function countLeaves(list) {
+        for (var i = 0; i < list.length; i++) {
+          var it = list[i], ch = getChildren(it);
+          if (it.type === 'group' || ch.length > 0) countLeaves(ch);
+          else totalLeaves++;
+        }
+      }
+      countLeaves(items);
+
+      var q = state.query.trim().toLowerCase();
+      var fieldEntries = [];
+      for (var fk in state.fieldFilters) {
+        if (state.fieldFilters[fk] && state.fieldFilters[fk].length > 0) {
+          fieldEntries.push([fk, new Set(state.fieldFilters[fk])]);
+        }
+      }
+      var drStart = state.dateRange.start && parseIso(state.dateRange.start) !== null ? state.dateRange.start : null;
+      var drEnd = state.dateRange.end && parseIso(state.dateRange.end) !== null ? state.dateRange.end : null;
+      if (drStart && drEnd && drEnd < drStart) drEnd = drStart;
+      var filterByDate = state.dateRange.hideOutside !== false && (drStart !== null || drEnd !== null);
+
+      if (!q && fieldEntries.length === 0 && !filterByDate) {
+        return { items: items, totalLeaves: totalLeaves, matchedLeaves: totalLeaves, drStart: drStart, drEnd: drEnd };
+      }
+
+      function matches(it) {
+        if (filterByDate) {
+          if (it.type === 'milestone') {
+            if (drStart && it.date < drStart) return false;
+            if (drEnd && it.date > drEnd) return false;
+          } else if (it.type === 'task') {
+            if (drStart && it.end < drStart) return false;
+            if (drEnd && it.start > drEnd) return false;
+          }
+        }
+        if (q) {
+          var ok = it.name.toLowerCase().indexOf(q) !== -1;
+          if (!ok && it.type !== 'group') {
+            if (it.assignee && it.assignee.toLowerCase().indexOf(q) !== -1) ok = true;
+            else if (it.notes && it.notes.toLowerCase().indexOf(q) !== -1) ok = true;
+          }
+          if (!ok && it.meta) {
+            for (var mk in it.meta) {
+              if (mk.toLowerCase().indexOf(q) !== -1 || String(it.meta[mk]).toLowerCase().indexOf(q) !== -1) { ok = true; break; }
+            }
+          }
+          if (!ok) return false;
+        }
+        for (var i = 0; i < fieldEntries.length; i++) {
+          var val = getFieldVal(it, fieldEntries[i][0]);
+          if (!val || !fieldEntries[i][1].has(val)) return false;
+        }
+        return true;
+      }
+
+      function prune(list, inhMeta) {
+        var kept = [];
+        for (var i = 0; i < list.length; i++) {
+          var it = list[i];
+          var merged = inhMeta || it.meta ? Object.assign({}, inhMeta || {}, it.meta || {}) : undefined;
+          var withMeta = merged ? Object.assign({}, it, { meta: merged }) : it;
+          if (it.type === 'group') {
+            var fc = prune(it.children || [], merged);
+            if (fc.length > 0) kept.push(Object.assign({}, it, { children: fc }));
+          } else if (it.type === 'task' && it.children && it.children.length > 0) {
+            var fc2 = prune(it.children, merged);
+            if (fc2.length > 0) kept.push(Object.assign({}, it, { children: fc2 }));
+            else if (matches(withMeta)) { matchedLeaves++; kept.push(Object.assign({}, it, { children: [] })); }
+          } else if (matches(withMeta)) {
+            matchedLeaves++; kept.push(it);
+          }
+        }
+        return kept;
+      }
+      return { items: prune(items, null), totalLeaves: totalLeaves, matchedLeaves: matchedLeaves, drStart: drStart, drEnd: drEnd };
+    }
+
+    function sortItems(items) {
+      if (!state.sort) return items;
+      var col = state.sort.column, mult = state.sort.direction === 'asc' ? 1 : -1;
+      var earlyCache = new Map();
+      function earliest(it) {
+        if (earlyCache.has(it.id)) return earlyCache.get(it.id);
+        var res = null;
+        if (it.type === 'milestone') res = parseIso(it.date);
+        else if (it.type === 'task') {
+          res = parseIso(it.start);
+          var ch = it.children || [];
+          for (var i = 0; i < ch.length; i++) { var cd = earliest(ch[i]); if (cd !== null && (res === null || cd < res)) res = cd; }
+        } else {
+          var chg = it.children || [];
+          for (var j = 0; j < chg.length; j++) { var cg = earliest(chg[j]); if (cg !== null && (res === null || cg < res)) res = cg; }
+        }
+        earlyCache.set(it.id, res);
+        return res;
+      }
+      function sortList(list) {
+        var mapped = list.map(function (it) {
+          var ch = getChildren(it);
+          return ch.length > 0 ? Object.assign({}, it, { children: sortList(ch) }) : it;
+        });
+        if (mapped.length <= 1) return mapped;
+        var allGroups = mapped.every(function (it) { return it.type === 'group'; });
+        if (allGroups && col !== '__name__' && col !== '__start__' && !mapped.some(function (g) { return !isEmptyVal(getFieldVal(g, col)); })) {
+          return mapped;
+        }
+        var dec = mapped.map(function (it) {
+          if (col === '__name__') {
+            var s = it.name.trim(), em = isEmptyVal(s);
+            return { it: it, em: em, s: s, n: em ? null : parseLeadingNum(s), e: null };
+          }
+          if (col === '__start__') {
+            return { it: it, em: false, s: it.name, n: null, e: earliest(it) };
+          }
+          var rv = getFieldVal(it, col), em2 = isEmptyVal(rv), s2 = em2 ? '' : rv.trim();
+          return { it: it, em: em2, s: s2, n: em2 ? null : parseLeadingNum(s2), e: earliest(it) };
+        });
+        dec.sort(function (a, b) {
+          if (col === '__start__') {
+            if (a.e === null && b.e === null) return 0;
+            if (a.e === null) return 1;
+            if (b.e === null) return -1;
+            if (a.e !== b.e) return (a.e - b.e) * mult;
+            return COLLATOR.compare(a.it.name, b.it.name);
+          }
+          if (a.em !== b.em) return a.em ? 1 : -1;
+          if (!a.em) {
+            if (a.n !== null && b.n !== null && a.n !== b.n) return (a.n - b.n) * mult;
+            var cmp = COLLATOR.compare(a.s, b.s) * mult;
+            if (cmp !== 0) return cmp;
+          }
+          if (col === '__name__') return 0;
+          if (a.e !== null && b.e !== null && a.e !== b.e) return a.e - b.e;
+          return COLLATOR.compare(a.it.name, b.it.name);
+        });
+        return dec.map(function (d) { return d.it; });
+      }
+      return sortList(items);
+    }
+
+    function fmtCoord(n) { return String(Number(n.toFixed(1))); }
+    function roundedPath(rawPts) {
+      var pts = [];
+      for (var i = 0; i < rawPts.length; i++) {
+        var p = rawPts[i], prev = pts[pts.length - 1];
+        if (!prev || Math.hypot(p[0]-prev[0], p[1]-prev[1]) > 0.25) pts.push(p);
+      }
+      if (pts.length < 2) return '';
+      var segs = ['M ' + fmtCoord(pts[0][0]) + ' ' + fmtCoord(pts[0][1])];
+      for (var j = 1; j < pts.length - 1; j++) {
+        var a = pts[j-1], b = pts[j], c = pts[j+1];
+        var v1x = b[0]-a[0], v1y = b[1]-a[1], d1 = Math.hypot(v1x, v1y);
+        var v2x = c[0]-b[0], v2y = c[1]-b[1], d2 = Math.hypot(v2x, v2y);
+        var r = Math.min(6, d1/2, d2/2);
+        if (r < 0.5) { segs.push('L ' + fmtCoord(b[0]) + ' ' + fmtCoord(b[1])); continue; }
+        segs.push('L ' + fmtCoord(b[0]-(v1x/d1)*r) + ' ' + fmtCoord(b[1]-(v1y/d1)*r));
+        segs.push('Q ' + fmtCoord(b[0]) + ' ' + fmtCoord(b[1]) + ' ' + fmtCoord(b[0]+(v2x/d2)*r) + ' ' + fmtCoord(b[1]+(v2y/d2)*r));
+      }
+      var last = pts[pts.length - 1];
+      segs.push('L ' + fmtCoord(last[0]) + ' ' + fmtCoord(last[1]));
+      return segs.join(' ');
+    }
+
+    function computeLayout() {
+      var filtered = filterItems(PROJECT.items);
+      var sorted = sortItems(filtered.items);
+      var rollupCache = new Map();
+      var colorField = state.colorByField;
+      var colorMap = null;
+      if (colorField) {
+        var fi = ALL_FIELDS.find(function (f) { return f.name === colorField; });
+        colorMap = buildFieldMapping(colorField, fi ? fi.values : []);
+      }
+      var iconFieldMap = PROJECT.settings.iconFieldMap || {};
+
+      function resolveColor(it, inh) {
+        if (colorField && colorMap) {
+          var v = getFieldVal(it, colorField);
+          if (v && colorMap[v]) return colorMap[v];
+          if (it.type === 'group') return it.color || inh;
+          return 'slate';
+        }
+        return it.color || inh;
+      }
+      function resolveIcon(it) {
+        if (it.icon && it.icon.trim()) return it.icon.trim();
+        if (colorField && iconFieldMap[colorField]) {
+          var v = getFieldVal(it, colorField);
+          if (v && iconFieldMap[colorField][v]) return iconFieldMap[colorField][v];
+        }
+        for (var i = 0; i < state.visibleColumns.length; i++) {
+          var col = state.visibleColumns[i];
+          if (!iconFieldMap[col]) continue;
+          var cv = getFieldVal(it, col);
+          if (cv && iconFieldMap[col][cv]) return iconFieldMap[col][cv];
+        }
+        return undefined;
+      }
+
+      var rows = [];
+      function walk(list, depth, inhColor) {
+        for (var i = 0; i < list.length; i++) {
+          var it = list[i];
+          var col = resolveColor(it, inhColor);
+          var icon = resolveIcon(it);
+          var ch = getChildren(it);
+          var hasCh = ch.length > 0;
+          var isCol = it.type !== 'milestone' && state.collapsed.has(it.id);
+          var cs = null, ce = null, cp = null, isSum = false;
+          if (it.type === 'group') {
+            isSum = true;
+            var r = rollupCache.get(it.id) || computeRollup(ch, rollupCache);
+            rollupCache.set(it.id, r);
+            cs = r.start; ce = r.end; cp = r.pCnt > 0 ? Math.round(r.pSum / r.pCnt) : null;
+          } else if (it.type === 'task') {
+            if (hasCh) {
+              var rt = rollupCache.get(it.id) || computeRollup(ch, rollupCache);
+              rollupCache.set(it.id, rt);
+              cs = rt.start ? minIso(it.start, rt.start) : it.start;
+              ce = rt.end ? maxIso(it.end, rt.end) : it.end;
+              cp = rt.pCnt > 0 ? Math.round(rt.pSum / rt.pCnt) : (it.progress || 0);
+              isSum = true;
+            } else {
+              cs = it.start; ce = it.end; cp = it.progress || 0;
+            }
+          } else {
+            cs = it.date; ce = it.date;
+          }
+          rows.push({ id: it.id, item: it, depth: depth, hasChildren: hasCh, isCollapsed: isCol, color: col, icon: icon, start: cs, end: ce, progress: cp, isSummary: isSum });
+          if (hasCh && !isCol) walk(ch, depth + 1, col);
+        }
+      }
+      walk(sorted, 0, 'indigo');
+
+      var boundsSrc = filtered.items.length > 0 ? filtered.items : PROJECT.items;
+      var allRollup = computeRollup(boundsSrc, rollupCache);
+      var todayStr = todayIso();
+      var todayEp = parseIso(todayStr);
+      var rawS = allRollup.start ? parseIso(allRollup.start) : todayEp - 7;
+      var rawE = allRollup.end ? parseIso(allRollup.end) : todayEp + 28;
+      var z = state.zoom;
+      var padB = z === 'day' ? 4 : z === 'week' ? 7 : z === 'month' ? 14 : z === 'quarter' ? 28 : z === 'year' ? 60 : 180;
+      var padA = z === 'day' ? 10 : z === 'week' ? 21 : z === 'month' ? 35 : z === 'quarter' ? 60 : z === 'year' ? 120 : 365;
+      var minSpan = z === 'day' ? 24 : z === 'week' ? 56 : z === 'month' ? 150 : z === 'quarter' ? 270 : z === 'year' ? 730 : 3650;
+      var startDay = rawS - padB;
+      var endDay = Math.max(rawE + 1 + padA, startDay + minSpan);
+
+      var hasExplicitEnd = false;
+      if (filtered.drStart) startDay = parseIso(filtered.drStart);
+      if (filtered.drEnd) { endDay = parseIso(filtered.drEnd) + 1; hasExplicitEnd = true; }
+      if (endDay <= startDay) endDay = startDay + 30;
+
+      var dayW = DAY_WIDTH[z] || 19;
+      if (!hasExplicitEnd) {
+        var minDays = Math.ceil(Math.max(800, state.vpW + 200) / dayW);
+        endDay = Math.max(endDay, startDay + minDays);
+      }
+      var totalDays = Math.max(1, endDay - startDay);
+      var timelineWidth = Math.max(240, Math.ceil(totalDays * dayW));
+      var rowH = state.compact ? 34 : 42;
+      var barH = state.compact ? 19 : 24;
+      var subBarH = state.compact ? 15 : 19;
+      var msSize = state.compact ? 12 : 14;
+      var headerH = 52, topHdrH = 24;
+      var bodyH = Math.max(rowH * 4, rows.length * rowH);
+      var ticks = generateTicks(startDay, endDay, z);
+      var weekends = [];
+      if (state.showWeekends && (z === 'day' || z === 'week')) {
+        var wd = startDay;
+        while (wd < endDay) {
+          if (isWeekend(wd)) {
+            var bs = wd;
+            while (wd < endDay && isWeekend(wd)) wd++;
+            weekends.push({ startDay: bs, x: (bs - startDay) * dayW, w: (wd - bs) * dayW });
+          } else wd++;
+        }
+      }
+      var gridLines = ticks.bot.map(function (t) { return { x: (t.startDay - startDay) * dayW, major: !!t.isMajor }; });
+      var todayX = state.showToday && todayEp >= startDay && todayEp < endDay ? ((todayEp - startDay) * dayW + dayW * 0.5) : null;
+      var spansYears = epochToParts(startDay).year !== epochToParts(Math.max(startDay, endDay - 1)).year;
+
+      var geoms = [];
+      geomById = new Map();
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i], y = i * rowH, cy = y + rowH / 2, g;
+        if (row.item.type === 'milestone') {
+          var md = parseIso(row.item.date);
+          var cx = md !== null ? (md - startDay) * dayW + dayW * 0.5 : 0;
+          g = { row: row, idx: i, y: y, h: rowH, cy: cy, kind: md !== null ? 'milestone' : 'empty', barX: cx - msSize/2, barY: cy - msSize/2, barW: msSize, barH: msSize, cx: cx, msSize: msSize, progW: 0, label: row.item.name, labelPlace: UI.barLabels === 'none' ? 'none' : 'right', labelX: cx + msSize * 0.85 + 8, sec: state.showAssignees && row.item.assignee ? row.item.assignee : '' };
+        } else if (!row.start || !row.end) {
+          g = { row: row, idx: i, y: y, h: rowH, cy: cy, kind: 'empty', barX: 0, barY: cy, barW: 0, barH: 0, progW: 0, label: row.item.name, labelPlace: 'none', labelX: 0, sec: '' };
+        } else {
+          var sd = parseIso(row.start), ed = parseIso(row.end);
+          var bx = (sd - startDay) * dayW, bw = Math.max(8, Math.max(1, ed - sd + 1) * dayW);
+          if (row.isSummary) {
+            var pct = row.progress || 0;
+            g = { row: row, idx: i, y: y, h: rowH, cy: cy, kind: 'summary', barX: bx, barY: cy - 4, barW: bw, barH: 8, progW: 0, label: state.showProgress && pct > 0 ? pct + '%' : '', labelPlace: state.showProgress && pct > 0 ? 'right' : 'none', labelX: bx + bw + 8, sec: '' };
+          } else {
+            var h = row.depth >= 2 ? subBarH : barH;
+            var pctT = Math.max(0, Math.min(100, row.progress || 0));
+            var pw = state.showProgress ? (bw * pctT) / 100 : 0;
+            var iconAllow = row.icon ? 16 : 0;
+            var visLeft = Math.max(0, bx), visRight = Math.min(timelineWidth, bx + bw);
+            var effW = bx < 0 ? Math.max(0, visRight - visLeft) : bw;
+            var fits = h >= 15 && effW >= estTextW(row.item.name, 11.5) + iconAllow + 20;
+            var place = UI.barLabels === 'none' ? 'none' : (UI.barLabels === 'inside' ? (fits ? 'inside' : 'none') : (fits ? 'inside' : 'right'));
+            g = { row: row, idx: i, y: y, h: rowH, cy: cy, kind: 'task', barX: bx, barY: cy - h/2, barW: bw, barH: h, progW: pw, label: row.item.name, labelPlace: place, labelX: place === 'inside' ? visLeft + 10 + iconAllow : bx + bw + 10, sec: state.showAssignees && row.item.assignee ? row.item.assignee : '' };
+          }
+        }
+        geoms.push(g);
+        geomById.set(row.id, g);
+      }
+
+      var edges = [];
+      if (state.showDependencies) {
+        for (var ei = 0; ei < geoms.length; ei++) {
+          var tg = geoms[ei], tit = tg.row.item;
+          if (tit.type === 'group' || !tit.dependsOn || tit.dependsOn.length === 0) continue;
+          for (var di = 0; di < tit.dependsOn.length; di++) {
+            var fg = geomById.get(tit.dependsOn[di]);
+            if (!fg || fg.row.id === tg.row.id || fg.kind === 'empty' || tg.kind === 'empty') continue;
+            var sx = (fg.kind === 'milestone' ? fg.cx + fg.msSize * 0.72 + 1 : fg.barX + fg.barW) + 1;
+            var sy = fg.cy;
+            var ex = (tg.kind === 'milestone' ? tg.cx - tg.msSize * 0.72 - 1 : tg.barX) - 1;
+            var ey = tg.cy;
+            var le = ex - 4.5;
+            var wps = le >= sx + 12
+              ? [[sx, sy], [Math.min(sx + 16, (sx + le) / 2), sy], [Math.min(sx + 16, (sx + le) / 2), ey], [le, ey]]
+              : [[sx, sy], [sx + 11, sy], [sx + 11, ey >= sy ? fg.y + fg.h : fg.y], [le - 11, ey >= sy ? fg.y + fg.h : fg.y], [le - 11, ey], [le, ey]];
+            edges.push({
+              id: fg.row.id + '->' + tg.row.id, fromId: fg.row.id, toId: tg.row.id,
+              sx: sx, sy: sy, ex: ex, ey: ey,
+              path: roundedPath(wps),
+              arrow: 'M ' + fmtCoord(ex - 5.5) + ' ' + fmtCoord(ey - 3.2) + ' L ' + fmtCoord(ex) + ' ' + fmtCoord(ey) + ' L ' + fmtCoord(ex - 5.5) + ' ' + fmtCoord(ey + 3.2) + ' Z'
+            });
+          }
+        }
+      }
+
+      return {
+        rows: rows, geoms: geoms, edges: edges,
+        totalLeaves: filtered.totalLeaves, matchedLeaves: filtered.matchedLeaves,
+        startDay: startDay, endDay: endDay, dayW: dayW,
+        headerH: headerH, topHdrH: topHdrH, rowH: rowH,
+        timelineWidth: timelineWidth, bodyH: bodyH,
+        topTicks: ticks.top, botTicks: ticks.bot,
+        weekends: weekends, gridLines: gridLines, todayX: todayX,
+        spansYears: spansYears, colorMap: colorMap
+      };
+    }
+
+    // --- Binary search helpers for 2D virtualization ---
+    function sliceTicks(arr, minD, maxD) {
+      var n = arr.length; if (!n) return [];
+      var lo = 0, hi = n;
+      while (lo < hi) { var m = (lo + hi) >>> 1; if (arr[m].endDay <= minD) lo = m + 1; else hi = m; }
+      var st = lo; hi = n;
+      while (lo < hi) { var m2 = (lo + hi) >>> 1; if (arr[m2].startDay < maxD) lo = m2 + 1; else hi = m2; }
+      return arr.slice(st, lo);
+    }
+    function sliceX(arr, getS, getE, minX, maxX) {
+      var n = arr.length; if (!n) return [];
+      var lo = 0, hi = n;
+      while (lo < hi) { var m = (lo + hi) >>> 1; if (getE(arr[m]) < minX) lo = m + 1; else hi = m; }
+      var st = lo; hi = n;
+      while (lo < hi) { var m2 = (lo + hi) >>> 1; if (getS(arr[m2]) <= maxX) lo = m2 + 1; else hi = m2; }
+      return arr.slice(st, lo);
+    }
+
+    // --- DOM References ---
+    var sidebarEl = document.getElementById('pg-sidebar');
+    var sidebarHdrEl = document.getElementById('pg-sidebar-hdr');
+    var sidebarScrollEl = document.getElementById('pg-sidebar-scroll');
+    var sidebarSpacerEl = document.getElementById('pg-sidebar-spacer');
+    var sidebarRowsEl = document.getElementById('pg-sidebar-rows');
+    var axisScrollEl = document.getElementById('pg-axis-scroll');
+    var axisSpacerEl = document.getElementById('pg-axis-spacer');
+    var bodyScrollEl = document.getElementById('pg-body-scroll');
+    var bodySpacerEl = document.getElementById('pg-body-spacer');
+    var inspectorEl = document.getElementById('pg-inspector');
+    var inspKindEl = document.getElementById('pg-insp-kind');
+    var inspBodyEl = document.getElementById('pg-insp-body');
+    var legendEl = document.getElementById('pg-legend');
+    var tooltipEl = document.getElementById('pg-tooltip');
+    var activeChipsEl = document.getElementById('pg-active-chips');
+    var countLabelEl = document.getElementById('pg-count-label');
+
+    function renderSidebarHeader() {
+      var colCount = state.visibleColumns.length;
+      var minW = 240 + colCount * 84 + (colCount > 0 ? 58 : 0);
+      var effW = Math.max(state.sidebarWidth, Math.min(680, minW));
+      sidebarEl.style.width = effW + 'px';
+      sidebarHdrEl.style.height = layout.headerH + 'px';
+      function sortArrow(col) {
+        if (!state.sort || state.sort.column !== col) return '';
+        return state.sort.direction === 'asc' ? ' ↑' : ' ↓';
+      }
+      var html = '<div style="flex:1;min-width:0;padding:0 12px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;">' +
+        '<button type="button" class="pg-hdr-btn ' + (state.sort && state.sort.column === '__name__' ? 'active' : '') + '" data-sort="__name__">Workstream / Task' + sortArrow('__name__') + '</button>' +
+        (colCount === 0 ? '<button type="button" class="pg-hdr-btn ' + (state.sort && state.sort.column === '__start__' ? 'active' : '') + '" data-sort="__start__">Start' + sortArrow('__start__') + '</button>' : '') +
+        '</div>';
+      for (var i = 0; i < state.visibleColumns.length; i++) {
+        var c = state.visibleColumns[i];
+        var isAct = (state.sort && state.sort.column === c) || state.colorByField === c;
+        html += '<div style="width:84px;flex-shrink:0;padding:0 6px 8px;border-left:1px solid var(--gridLine);"><button type="button" class="pg-hdr-btn ' + (isAct ? 'active' : '') + '" data-sort="' + esc(c) + '" style="width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(c) + sortArrow(c) + '</button></div>';
+      }
+      if (colCount > 0) {
+        html += '<div style="width:58px;flex-shrink:0;padding:0 8px 8px;border-left:1px solid var(--gridLine);display:flex;justify-content:flex-end;"><button type="button" class="pg-hdr-btn ' + (state.sort && state.sort.column === '__start__' ? 'active' : '') + '" data-sort="__start__">Start' + sortArrow('__start__') + '</button></div>';
+      }
+      sidebarHdrEl.innerHTML = html;
+    }
+
+    function renderViewport() {
+      if (!layout) return;
+      var t = THEMES[state.theme] || THEMES.light;
+      var vpW = bodyScrollEl.clientWidth || state.vpW || 1000;
+      var vpH = bodyScrollEl.clientHeight || state.vpH || 700;
+      state.vpW = vpW; state.vpH = vpH;
+
+      var sTop = Math.min(state.scrollTop, Math.max(0, layout.bodyH - vpH));
+      var sLeft = Math.min(state.scrollLeft, Math.max(0, layout.timelineWidth - vpW));
+      var startRow = Math.max(0, Math.floor(sTop / layout.rowH) - ROW_OVERSCAN);
+      var endRow = Math.min(layout.rows.length, Math.ceil((sTop + vpH) / layout.rowH) + ROW_OVERSCAN);
+
+      var offX = Math.max(0, Math.floor(sLeft - X_OVERSCAN));
+      var svgW = Math.max(1, Math.min(layout.timelineWidth - offX, Math.ceil(vpW + X_OVERSCAN * 2)));
+      var offY = layout.rows.length > 0 ? startRow * layout.rowH : 0;
+      var rawH = layout.rows.length > 0 ? Math.max(layout.rowH, (endRow - startRow) * layout.rowH) : Math.min(layout.bodyH, vpH);
+      var svgH = Math.max(1, Math.min(layout.bodyH - offY, rawH));
+
+      // --- Render Virtualized Sidebar Rows ---
+      sidebarSpacerEl.style.height = layout.bodyH + 'px';
+      if (layout.rows.length === 0) {
+        sidebarRowsEl.style.transform = '';
+        sidebarRowsEl.innerHTML = '<div style="padding:32px 16px;text-align:center;color:var(--textMuted);">No items match the current filters.</div>';
+      } else {
+        sidebarRowsEl.style.transform = 'translateY(' + offY + 'px)';
+        var sHtml = '';
+        for (var i = startRow; i < endRow; i++) {
+          var row = layout.rows[i];
+          var sw = getSwatch(row.color, state.theme);
+          var isSel = state.selectedId === row.id;
+          var isHov = state.hoveredId === row.id;
+          var isGrp = row.item.type === 'group';
+          var isMs = row.item.type === 'milestone';
+          var bg = isSel ? t.rowSelectedBg : isHov ? t.rowHoverBg : isGrp ? t.rowAltBg : 'transparent';
+          var dateText = isMs ? formatShortDate(row.item.date, layout.spansYears) : (row.start ? formatShortDate(row.start, layout.spansYears) : '—');
+          var indent = 10 + row.depth * 16;
+
+          sHtml += '<div class="pg-row" data-id="' + esc(row.id) + '" style="height:' + layout.rowH + 'px;background:' + bg + ';">';
+          sHtml += '<div class="pg-row-name-cell" style="padding-left:' + indent + 'px;">';
+          for (var d = 0; d < row.depth; d++) {
+            sHtml += '<span style="position:absolute;top:0;bottom:0;width:1px;left:' + (17 + d * 16) + 'px;background:var(--gridLine);pointer-events:none;"></span>';
+          }
+          sHtml += '<button type="button" class="pg-collapse-btn ' + (row.hasChildren || isGrp ? '' : 'empty') + '" data-toggle="' + esc(row.id) + '" aria-label="' + (row.isCollapsed ? 'Expand' : 'Collapse') + '">' + (row.isCollapsed ? '▸' : '▾') + '</button>';
+          if (row.icon) {
+            if (isGrp) sHtml += '<span style="margin-right:7px;width:20px;height:20px;border-radius:5px;background:' + sw.softBg + ';display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">' + renderIconHtml(row.icon, 12, sw.bar) + '</span>';
+            else sHtml += '<span style="margin-right:6px;display:inline-flex;align-items:center;justify-content:center;width:14px;flex-shrink:0;">' + renderIconHtml(row.icon, 12, sw.bar) + '</span>';
+          } else {
+            var dotStyle = isMs ? 'width:7px;height:7px;border-radius:1.5px;transform:rotate(45deg);' : isGrp ? 'width:7px;height:7px;border-radius:99px;' : 'width:7px;height:7px;border-radius:2px;';
+            sHtml += '<span style="margin-right:7px;width:12px;display:inline-flex;justify-content:center;flex-shrink:0;"><span style="display:block;background:' + sw.bar + ';' + dotStyle + '"></span></span>';
+          }
+          var textStyle = isGrp ? 'font-size:12.5px;font-weight:650;color:var(--textPrimary);' : row.depth >= 2 ? 'font-size:12px;color:var(--textSecondary);' : 'font-size:12px;font-weight:500;color:var(--textPrimary);';
+          sHtml += '<span class="pg-row-text" style="' + textStyle + '" title="' + esc(row.item.name) + '">' + esc(row.item.name) + '</span>';
+          if (state.visibleColumns.length === 0) {
+            sHtml += '<span class="pg-num" style="margin-left:8px;font-size:10.5px;color:var(--textMuted);flex-shrink:0;">' + esc(dateText) + '</span>';
+          }
+          sHtml += '</div>';
+
+          for (var c = 0; c < state.visibleColumns.length; c++) {
+            var colName = state.visibleColumns[c];
+            var cv = getFieldVal(row.item, colName);
+            var isDriver = state.colorByField === colName && !isGrp;
+            var valIcon = cv && PROJECT.settings.iconFieldMap && PROJECT.settings.iconFieldMap[colName] ? PROJECT.settings.iconFieldMap[colName][cv] : null;
+            sHtml += '<div class="pg-meta-cell" title="' + esc(cv || '') + '">';
+            if (cv) {
+              if (isDriver) sHtml += '<span class="pg-meta-pill" style="background:' + sw.softBg + ';color:' + sw.softText + ';">' + (valIcon ? renderIconHtml(valIcon, 10, sw.softText) : '') + esc(cv) + '</span>';
+              else sHtml += '<span style="display:inline-flex;align-items:center;gap:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + (valIcon ? renderIconHtml(valIcon, 10, t.textSecondary) : '') + esc(cv) + '</span>';
+            } else {
+              sHtml += '<span style="opacity:0.25;">—</span>';
+            }
+            sHtml += '</div>';
+          }
+          if (state.visibleColumns.length > 0) {
+            sHtml += '<div class="pg-date-cell">' + esc(dateText) + '</div>';
+          }
+          sHtml += '</div>';
+        }
+        sidebarRowsEl.innerHTML = sHtml;
+      }
+
+      // --- Render Virtualized Time Axis Header SVG ---
+      axisSpacerEl.style.width = layout.timelineWidth + 'px';
+      axisSpacerEl.style.height = layout.headerH + 'px';
+      var visMinD = layout.startDay + offX / layout.dayW;
+      var visMaxD = layout.startDay + (offX + svgW) / layout.dayW;
+      var vTop = sliceTicks(layout.topTicks, visMinD, visMaxD);
+      var vBot = sliceTicks(layout.botTicks, visMinD, visMaxD);
+      var ax = ['<svg width="'+svgW+'" height="'+layout.headerH+'" viewBox="'+offX+' 0 '+svgW+' '+layout.headerH+'" style="position:absolute;left:'+offX+'px;top:0;display:block;">'];
+      for (var ti = 0; ti < vTop.length; ti++) {
+        var tk = vTop[ti], tx = (tk.startDay - layout.startDay) * layout.dayW, tw = (tk.endDay - tk.startDay) * layout.dayW;
+        if (tk.startDay > layout.startDay) ax.push('<line x1="'+tx+'" y1="0" x2="'+tx+'" y2="'+layout.topHdrH+'" stroke="'+t.divider+'" stroke-width="1"/>');
+        if (tw >= 38) ax.push('<text x="'+(tx+10)+'" y="17" fill="'+t.textSecondary+'" font-size="11.5" font-weight="600" class="pg-num">'+esc(tk.label)+'</text>');
+      }
+      ax.push('<line x1="'+offX+'" y1="'+layout.topHdrH+'" x2="'+(offX+svgW)+'" y2="'+layout.topHdrH+'" stroke="'+t.gridLine+'" stroke-width="1"/>');
+      for (var bi = 0; bi < vBot.length; bi++) {
+        var bt = vBot[bi], bx = (bt.startDay - layout.startDay) * layout.dayW, bw = (bt.endDay - bt.startDay) * layout.dayW, bcx = bx + bw/2;
+        if (bt.startDay > layout.startDay) ax.push('<line x1="'+bx+'" y1="'+layout.topHdrH+'" x2="'+bx+'" y2="'+layout.headerH+'" stroke="'+t.gridLine+'" stroke-width="1"/>');
+        if (bw >= 16) {
+          if (bt.subLabel) {
+            ax.push('<text x="'+bcx+'" y="'+(layout.topHdrH+12)+'" text-anchor="middle" fill="'+t.textMuted+'" font-size="9.5" font-weight="500">'+esc(bt.subLabel)+'</text>');
+            ax.push('<text x="'+bcx+'" y="'+(layout.topHdrH+24)+'" text-anchor="middle" fill="'+t.textSecondary+'" font-size="10.5" font-weight="600" class="pg-num">'+esc(bt.label)+'</text>');
+          } else {
+            ax.push('<text x="'+bcx+'" y="'+(layout.topHdrH+19)+'" text-anchor="middle" fill="'+t.textMuted+'" font-size="10.5" font-weight="500" class="pg-num">'+esc(bt.label)+'</text>');
+          }
+        }
+      }
+      if (layout.todayX !== null && layout.todayX >= offX - 30 && layout.todayX <= offX + svgW + 30) {
+        ax.push('<rect x="'+(layout.todayX-22)+'" y="'+(layout.headerH-17)+'" width="44" height="15" rx="7.5" fill="'+t.todayBadgeBg+'"/>');
+        ax.push('<text x="'+layout.todayX+'" y="'+(layout.headerH-6.5)+'" text-anchor="middle" fill="'+t.todayBadgeText+'" font-size="9" font-weight="700">TODAY</text>');
+      }
+      ax.push('</svg>');
+      axisSpacerEl.innerHTML = ax.join('');
+
+      // --- Render 2D Virtualized Timeline Body SVG ---
+      bodySpacerEl.style.width = layout.timelineWidth + 'px';
+      bodySpacerEl.style.height = layout.bodyH + 'px';
+      var sharp = !!UI.sharpCorners;
+      var bSvg = ['<svg width="'+svgW+'" height="'+svgH+'" viewBox="'+offX+' '+offY+' '+svgW+' '+svgH+'" style="position:absolute;left:'+offX+'px;top:'+offY+'px;display:block;">'];
+
+      // Clip paths only for visible tasks with progress
+      bSvg.push('<defs>');
+      for (var ci = startRow; ci < endRow; ci++) {
+        var cg = layout.geoms[ci];
+        if (cg.kind === 'task' && cg.progW > 0) {
+          var crx = sharp ? 0 : (cg.row.depth >= 2 ? 5 : 6);
+          bSvg.push('<clipPath id="vbar-'+ci+'"><rect x="'+cg.barX+'" y="'+cg.barY+'" width="'+cg.barW+'" height="'+cg.barH+'" rx="'+crx+'" ry="'+crx+'"/></clipPath>');
+        }
+      }
+      bSvg.push('</defs>');
+
+      // Row backgrounds
+      for (var ri = startRow; ri < endRow; ri++) {
+        var rg = layout.geoms[ri];
+        var rFill = state.selectedId === rg.row.id ? t.rowSelectedBg : state.hoveredId === rg.row.id ? t.rowHoverBg : rg.row.item.type === 'group' ? t.rowAltBg : 'transparent';
+        bSvg.push('<g data-id="'+esc(rg.row.id)+'" style="cursor:pointer;"><rect x="'+offX+'" y="'+rg.y+'" width="'+svgW+'" height="'+rg.h+'" fill="'+rFill+'"/><line x1="'+offX+'" y1="'+(rg.y+rg.h)+'" x2="'+(offX+svgW)+'" y2="'+(rg.y+rg.h)+'" stroke="'+t.gridLine+'" stroke-width="1"/></g>');
+      }
+
+      // Weekend bands & gridlines
+      var vWk = sliceX(layout.weekends, function(b){return b.x;}, function(b){return b.x+b.w;}, offX, offX+svgW);
+      for (var wi = 0; wi < vWk.length; wi++) {
+        bSvg.push('<rect x="'+vWk[wi].x+'" y="'+offY+'" width="'+vWk[wi].w+'" height="'+svgH+'" fill="'+t.weekendBg+'" opacity="0.78" pointer-events="none"/>');
+      }
+      var vGl = sliceX(layout.gridLines, function(g){return g.x;}, function(g){return g.x;}, offX, offX+svgW);
+      for (var gi = 0; gi < vGl.length; gi++) {
+        bSvg.push('<line x1="'+vGl[gi].x+'" y1="'+offY+'" x2="'+vGl[gi].x+'" y2="'+(offY+svgH)+'" stroke="'+(vGl[gi].major ? t.gridMajorLine : t.gridLine)+'" stroke-width="1" pointer-events="none"/>');
+      }
+
+      // Spatially culled dependency edges
+      if (layout.edges.length > 0) {
+        var eMinX = offX - 48, eMaxX = offX + svgW + 48, eMinY = offY - 48, eMaxY = offY + svgH + 48;
+        bSvg.push('<g pointer-events="none">');
+        for (var ei = 0; ei < layout.edges.length; ei++) {
+          var ed = layout.edges[ei];
+          if (Math.max(ed.sy, ed.ey) < eMinY || Math.min(ed.sy, ed.ey) > eMaxY) continue;
+          if (Math.max(ed.sx, ed.ex) < eMinX || Math.min(ed.sx, ed.ex) > eMaxX) continue;
+          var act = state.selectedId === ed.fromId || state.selectedId === ed.toId || state.hoveredId === ed.fromId || state.hoveredId === ed.toId;
+          var estroke = act ? t.dependencyLineActive : t.dependencyLine;
+          bSvg.push('<path d="'+ed.path+'" fill="none" stroke="'+estroke+'" stroke-width="'+(act ? 1.85 : 1.35)+'" stroke-linecap="round" stroke-linejoin="round" opacity="'+(act ? 1 : 0.85)+'"/>');
+          bSvg.push('<path d="'+ed.arrow+'" fill="'+estroke+'" opacity="'+(act ? 1 : 0.92)+'"/>');
+        }
+        bSvg.push('</g>');
+      }
+
+      // Bars, Summaries & Milestones
+      for (var bi2 = startRow; bi2 < endRow; bi2++) {
+        var g = layout.geoms[bi2];
+        if (g.kind === 'empty') continue;
+        var iL = g.kind === 'milestone' ? g.cx - g.msSize : g.barX;
+        var iR = g.kind === 'milestone' ? g.cx + 280 : g.barX + g.barW + 280;
+        if (iR < offX || iL > offX + svgW) continue;
+        var sw2 = getSwatch(g.row.color, state.theme);
+        var sel = state.selectedId === g.row.id;
+
+        if (g.kind === 'summary') {
+          var bx2 = g.barX, by2 = g.barY, bw2 = g.barW, bh2 = g.barH;
+          bSvg.push('<g data-id="'+esc(g.row.id)+'" style="cursor:pointer;">');
+          bSvg.push('<path d="M '+bx2+' '+(by2+3)+' Q '+bx2+' '+by2+' '+(bx2+3)+' '+by2+' H '+(bx2+bw2-3)+' Q '+(bx2+bw2)+' '+by2+' '+(bx2+bw2)+' '+(by2+3)+' V '+(by2+bh2+5)+' L '+(bx2+bw2-5)+' '+(by2+bh2)+' H '+(bx2+5)+' L '+bx2+' '+(by2+bh2+5)+' Z" fill="'+sw2.summaryFill+'" opacity="0.28"/>');
+          bSvg.push('<rect x="'+bx2+'" y="'+by2+'" width="'+bw2+'" height="'+bh2+'" rx="'+(sharp?0:3)+'" fill="'+sw2.summaryFill+'" opacity="0.88"/>');
+          if (g.labelPlace === 'right' && g.label) {
+            bSvg.push('<text x="'+g.labelX+'" y="'+(g.cy+3.5)+'" fill="'+t.textMuted+'" font-size="10.5" font-weight="600" class="pg-num" pointer-events="none">'+esc(g.label)+'</text>');
+          }
+          bSvg.push('</g>');
+        } else if (g.kind === 'task') {
+          var rx2 = sharp ? 0 : (g.row.depth >= 2 ? 5 : 6);
+          bSvg.push('<g data-id="'+esc(g.row.id)+'" style="cursor:pointer;">');
+          if (sel) bSvg.push('<rect x="'+(g.barX-2.5)+'" y="'+(g.barY-2.5)+'" width="'+(g.barW+5)+'" height="'+(g.barH+5)+'" rx="'+(rx2+2)+'" fill="none" stroke="'+t.dependencyLineActive+'" stroke-width="1.75"/>');
+          bSvg.push('<rect x="'+g.barX+'" y="'+g.barY+'" width="'+g.barW+'" height="'+g.barH+'" rx="'+rx2+'" ry="'+rx2+'" fill="'+sw2.bar+'" opacity="'+(g.row.depth>=2?0.86:0.96)+'"/>');
+          if (g.progW > 0) bSvg.push('<rect x="'+g.barX+'" y="'+g.barY+'" width="'+g.progW+'" height="'+g.barH+'" fill="'+sw2.progress+'" clip-path="url(#vbar-'+bi2+')"/>');
+          bSvg.push('<rect x="'+(g.barX+0.5)+'" y="'+(g.barY+0.5)+'" width="'+Math.max(0,g.barW-1)+'" height="'+Math.max(0,g.barH-1)+'" rx="'+rx2+'" ry="'+rx2+'" fill="none" stroke="'+sw2.border+'" stroke-opacity="0.35" stroke-width="1"/>');
+          if (g.labelPlace === 'inside') {
+            if (g.row.icon) bSvg.push(renderIconSvg(g.row.icon, Math.max(0, g.barX) + 8, g.cy - 6, 12, sw2.textOnBar));
+            bSvg.push('<text x="'+g.labelX+'" y="'+(g.cy+4)+'" fill="'+sw2.textOnBar+'" font-size="11.5" font-weight="550" pointer-events="none">'+esc(g.label)+'</text>');
+            if (g.sec) bSvg.push('<text x="'+(g.barX+g.barW+10)+'" y="'+(g.cy+3.5)+'" fill="'+t.textMuted+'" font-size="11" pointer-events="none">'+esc(g.sec)+'</text>');
+          } else if (g.labelPlace === 'right') {
+            var lbl = g.sec ? (g.label + ' · ' + g.sec) : g.label;
+            bSvg.push('<text x="'+g.labelX+'" y="'+(g.cy+4)+'" fill="'+t.textPrimary+'" font-size="11.5" font-weight="500" pointer-events="none">'+esc(lbl)+'</text>');
+          }
+          bSvg.push('</g>');
+        } else if (g.kind === 'milestone') {
+          var s = g.msSize;
+          bSvg.push('<g data-id="'+esc(g.row.id)+'" style="cursor:pointer;">');
+          if (sel) bSvg.push('<rect x="'+(g.cx-(s+6)/2)+'" y="'+(g.cy-(s+6)/2)+'" width="'+(s+6)+'" height="'+(s+6)+'" rx="'+(sharp?0:3)+'" fill="none" stroke="'+t.dependencyLineActive+'" stroke-width="1.75" transform="rotate(45 '+g.cx+' '+g.cy+')"/>');
+          bSvg.push('<rect x="'+(g.cx-s/2)+'" y="'+(g.cy-s/2)+'" width="'+s+'" height="'+s+'" rx="'+(sharp?0:2.5)+'" fill="'+sw2.bar+'" stroke="'+t.milestoneHalo+'" stroke-width="2" transform="rotate(45 '+g.cx+' '+g.cy+')"/>');
+          if (g.labelPlace === 'right') {
+            var mlbl = g.sec ? (g.label + ' · ' + g.sec) : g.label;
+            bSvg.push('<text x="'+g.labelX+'" y="'+(g.cy+4)+'" fill="'+t.textPrimary+'" font-size="11.5" font-weight="600" pointer-events="none">'+esc(mlbl)+'</text>');
+          }
+          bSvg.push('</g>');
+        }
+      }
+
+      if (layout.todayX !== null && layout.todayX >= offX - 10 && layout.todayX <= offX + svgW + 10) {
+        bSvg.push('<line x1="'+layout.todayX+'" y1="'+offY+'" x2="'+layout.todayX+'" y2="'+(offY+svgH)+'" stroke="'+t.todayLine+'" stroke-width="1.5" stroke-dasharray="4 3" pointer-events="none"/>');
+      }
+      bSvg.push('</svg>');
+      bodySpacerEl.innerHTML = bSvg.join('');
+    }
+
+    function renderLegend() {
+      if (!UI.includeLegend || !PROJECT.settings.showLegend) {
+        legendEl.classList.add('hidden');
+        return;
+      }
+      var seen = new Set(), items = [];
+      var cf = state.colorByField;
+      if (cf && layout.colorMap) {
+        for (var i = 0; i < layout.rows.length; i++) {
+          var it = layout.rows[i].item;
+          if (it.type === 'group') continue;
+          var v = getFieldVal(it, cf);
+          if (!v || seen.has(v)) continue;
+          seen.add(v);
+          var sw = getSwatch(layout.colorMap[v] || 'slate', state.theme);
+          items.push('<span class="pg-legend-item"><span style="width:9px;height:9px;border-radius:2.5px;background:'+sw.bar+';display:inline-block;"></span><span>'+esc(v)+'</span></span>');
+          if (items.length >= 16) break;
+        }
+      } else {
+        for (var j = 0; j < layout.rows.length; j++) {
+          var rc = layout.rows[j].color;
+          if (seen.has(rc)) continue;
+          seen.add(rc);
+          var sw2 = getSwatch(rc, state.theme);
+          items.push('<span class="pg-legend-item"><span style="width:9px;height:9px;border-radius:2.5px;background:'+sw2.bar+';display:inline-block;"></span><span>'+esc(sw2.label)+'</span></span>');
+          if (items.length >= 16) break;
+        }
+      }
+      if (items.length === 0) { legendEl.classList.add('hidden'); return; }
+      legendEl.classList.remove('hidden');
+      legendEl.innerHTML = (cf ? '<strong style="color:var(--textMuted);">' + esc(cf) + ':</strong>' : '') + items.join('') +
+        '<span class="pg-legend-item" style="color:var(--textMuted);"><span style="width:7px;height:7px;background:var(--textMuted);transform:rotate(45deg);display:inline-block;"></span><span>Milestone</span></span>';
+    }
+
+    function renderInspector() {
+      if (!state.selectedId) {
+        inspectorEl.classList.add('hidden');
+        return;
+      }
+      var it = itemById.get(state.selectedId);
+      if (!it) { inspectorEl.classList.add('hidden'); return; }
+      inspectorEl.classList.remove('hidden');
+      inspKindEl.textContent = it.type === 'group' ? 'Phase Details' : it.type === 'milestone' ? 'Milestone Details' : 'Task Details';
+      var geom = geomById.get(it.id);
+      var h = '<div><div class="pg-insp-label">Title</div><div class="pg-insp-box" style="font-weight:600;">' + esc(it.name) + '</div></div>';
+
+      if (it.type === 'milestone') {
+        h += '<div><div class="pg-insp-label">Target Date</div><div class="pg-insp-box pg-num">' + esc(it.date) + '</div></div>';
+      } else if (it.type === 'task') {
+        var dur = (parseIso(it.end) - parseIso(it.start)) + 1;
+        h += '<div><div class="pg-insp-label">Schedule</div><div class="pg-insp-box pg-num">' + esc(it.start) + ' → ' + esc(it.end) + ' <span style="opacity:0.65;">(' + Math.max(1, dur) + 'd)</span></div></div>';
+        var pct = Math.round((geom && geom.row.progress !== null ? geom.row.progress : it.progress) || 0);
+        h += '<div><div class="pg-insp-label">Progress</div><div class="pg-insp-box"><div style="display:flex;justify-content:space-between;margin-bottom:5px;" class="pg-num"><span>Completion</span><strong>' + pct + '%</strong></div><div style="height:6px;border-radius:99px;background:var(--gridLine);overflow:hidden;"><div style="height:100%;width:' + pct + '%;background:var(--accent);"></div></div></div></div>';
+      } else if (geom && geom.row.start && geom.row.end) {
+        var gdur = (parseIso(geom.row.end) - parseIso(geom.row.start)) + 1;
+        h += '<div><div class="pg-insp-label">Rolled-Up Span</div><div class="pg-insp-box pg-num">' + esc(geom.row.start) + ' → ' + esc(geom.row.end) + ' <span style="opacity:0.65;">(' + Math.max(1, gdur) + 'd)</span></div></div>';
+      }
+
+      if (it.type !== 'group' && it.assignee) {
+        h += '<div><div class="pg-insp-label">Assignee / Owner</div><div class="pg-insp-box">' + esc(it.assignee) + '</div></div>';
+      }
+
+      if (it.meta && Object.keys(it.meta).length > 0) {
+        h += '<div><div class="pg-insp-label">Metadata</div><div class="pg-insp-box" style="display:flex;flex-direction:column;gap:5px;">';
+        var ents = Object.entries(it.meta);
+        for (var m = 0; m < ents.length; m++) {
+          h += '<div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:var(--textMuted);">' + esc(ents[m][0]) + '</span><span style="font-weight:500;text-align:right;">' + esc(ents[m][1]) + '</span></div>';
+        }
+        h += '</div></div>';
+      }
+
+      if (it.type !== 'group' && it.dependsOn && it.dependsOn.length > 0) {
+        h += '<div><div class="pg-insp-label">Depends On (Predecessors)</div><div style="display:flex;flex-wrap:wrap;gap:5px;">';
+        for (var p = 0; p < it.dependsOn.length; p++) {
+          var pred = itemById.get(it.dependsOn[p]);
+          h += '<button type="button" class="pg-dep-link" data-jump="' + esc(it.dependsOn[p]) + '">← ' + esc(pred ? pred.name : it.dependsOn[p]) + '</button>';
+        }
+        h += '</div></div>';
+      }
+      var blocked = dependentsOf.get(it.id);
+      if (blocked && blocked.length > 0) {
+        h += '<div><div class="pg-insp-label">Blocks (Dependents)</div><div style="display:flex;flex-wrap:wrap;gap:5px;">';
+        for (var b = 0; b < blocked.length; b++) {
+          var depIt = itemById.get(blocked[b]);
+          h += '<button type="button" class="pg-dep-link" data-jump="' + esc(blocked[b]) + '">→ ' + esc(depIt ? depIt.name : blocked[b]) + '</button>';
+        }
+        h += '</div></div>';
+      }
+      if (it.type !== 'group' && it.notes) {
+        h += '<div><div class="pg-insp-label">Notes</div><div class="pg-insp-box" style="white-space:pre-wrap;">' + esc(it.notes) + '</div></div>';
+      }
+      inspBodyEl.innerHTML = h;
+    }
+
+    function renderToolbarMeta() {
+      var chips = [];
+      if (state.dateRange.start || state.dateRange.end) {
+        var rLbl = (state.dateRange.start || '…') + ' → ' + (state.dateRange.end || '…');
+        chips.push('<span class="pg-chip">' + esc(rLbl) + '<button type="button" data-clear-range="1" aria-label="Clear date range">×</button></span>');
+      }
+      for (var k in state.fieldFilters) {
+        var vs = state.fieldFilters[k];
+        if (vs && vs.length > 0) {
+          chips.push('<span class="pg-chip">' + esc(k) + ': ' + esc(vs.join(', ')) + '<button type="button" data-clear-field="' + esc(k) + '">×</button></span>');
+        }
+      }
+      if (state.sort) {
+        var sl = state.sort.column === '__name__' ? 'Name' : state.sort.column === '__start__' ? 'Start' : state.sort.column;
+        chips.push('<span class="pg-chip">Sort: ' + esc(sl) + (state.sort.direction === 'asc' ? ' ↑' : ' ↓') + '<button type="button" data-clear-sort="1">×</button></span>');
+      }
+      activeChipsEl.innerHTML = chips.join('');
+      var filtered = layout.matchedLeaves !== layout.totalLeaves || state.query.trim() || chips.length > 0;
+      countLabelEl.textContent = filtered ? ('Showing ' + layout.matchedLeaves.toLocaleString() + ' of ' + layout.totalLeaves.toLocaleString()) : (layout.totalLeaves.toLocaleString() + ' items');
+
+      var zBtns = document.querySelectorAll('#pg-zoom-seg button');
+      for (var i = 0; i < zBtns.length; i++) {
+        zBtns[i].classList.toggle('active', zBtns[i].getAttribute('data-zoom') === state.zoom);
+      }
+      document.getElementById('pg-range-btn').classList.toggle('active', !!(state.dateRange.start || state.dateRange.end));
+      document.getElementById('pg-cols-btn').classList.toggle('active', state.visibleColumns.length > 0);
+      document.getElementById('pg-filter-btn').classList.toggle('active', Object.keys(state.fieldFilters).length > 0);
+      document.getElementById('pg-theme-btn').textContent = state.theme === 'dark' ? 'Light' : 'Dark';
+    }
+
+    function renderPopovers() {
+      var colsPop = document.getElementById('pg-cols-pop');
+      if (ALL_FIELDS.length === 0) {
+        colsPop.innerHTML = '<div class="pg-pop-title">Metadata Columns</div><div style="opacity:0.6;font-size:11px;">No metadata columns in this chart.</div>';
+      } else {
+        var ch = '<div class="pg-pop-title">Metadata Columns</div><div style="max-height:200px;overflow-y:auto;">';
+        for (var i = 0; i < ALL_FIELDS.length; i++) {
+          var f = ALL_FIELDS[i], chk = state.visibleColumns.indexOf(f.name) !== -1;
+          ch += '<label class="pg-check-row"><span>' + esc(f.name) + ' <span style="opacity:0.5;">(' + f.values.length + ')</span></span><input type="checkbox" data-col-toggle="' + esc(f.name) + '" ' + (chk ? 'checked' : '') + ' /></label>';
+        }
+        colsPop.innerHTML = ch + '</div>';
+      }
+
+      var fPop = document.getElementById('pg-filter-pop');
+      if (ALL_FIELDS.length === 0) {
+        fPop.innerHTML = '<div class="pg-pop-title">Filter</div><div style="opacity:0.6;font-size:11px;">No metadata fields available.</div>';
+      } else {
+        var activeF = ALL_FIELDS.find(function (f) { return f.name === state.filterTab; }) || ALL_FIELDS[0];
+        var fh = '<div style="display:flex;gap:8px;"><div style="width:110px;border-right:1px solid var(--gridLine);padding-right:6px;max-height:220px;overflow-y:auto;">';
+        fh += '<div class="pg-pop-title">Field</div>';
+        for (var j = 0; j < ALL_FIELDS.length; j++) {
+          var fn = ALL_FIELDS[j].name, ac = (state.fieldFilters[fn] || []).length;
+          fh += '<button type="button" data-ftab="' + esc(fn) + '" style="width:100%;text-align:left;padding:4px 6px;border:0;border-radius:6px;cursor:pointer;font:inherit;font-size:11.5px;display:flex;justify-content:space-between;background:' + (fn === activeF.name ? 'var(--rowSelectedBg)' : 'transparent') + ';color:' + (fn === activeF.name ? 'var(--accent)' : 'var(--textPrimary)') + ';">' + esc(fn) + (ac ? ' <strong>' + ac + '</strong>' : '') + '</button>';
+        }
+        fh += '</div><div style="flex:1;min-width:0;max-height:220px;overflow-y:auto;"><div class="pg-pop-title">Values</div>';
+        if (activeF.values.length > 25) {
+          fh += '<input id="pg-fval-search" class="pg-input" type="search" value="' + esc(state.filterValQuery) + '" placeholder="Narrow ' + activeF.values.length + ' values…" style="width:100%;margin-bottom:6px;" />';
+        }
+        var chosen = new Set(state.fieldFilters[activeF.name] || []);
+        var fq = state.filterValQuery.trim().toLowerCase();
+        var shown = 0;
+        for (var vi = 0; vi < activeF.values.length && shown < 100; vi++) {
+          var val = activeF.values[vi];
+          if (fq && val.toLowerCase().indexOf(fq) === -1) continue;
+          shown++;
+          fh += '<label class="pg-check-row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(val) + '</span><input type="checkbox" data-fval="' + esc(val) + '" data-ffield="' + esc(activeF.name) + '" ' + (chosen.has(val) ? 'checked' : '') + ' /></label>';
+        }
+        fh += '</div></div>';
+        fPop.innerHTML = fh;
+      }
+    }
+
+    function fullRender() {
+      applyThemeVars();
+      layout = computeLayout();
+      renderSidebarHeader();
+      renderToolbarMeta();
+      renderViewport();
+      renderLegend();
+      renderInspector();
+    }
+
+    function jumpToItem(id) {
+      // Expand any collapsed ancestors
+      var cur = parentOfId.get(id);
+      var changed = false;
+      while (cur) {
+        if (state.collapsed.has(cur)) { state.collapsed.delete(cur); changed = true; }
+        cur = parentOfId.get(cur);
+      }
+      state.selectedId = id;
+      if (changed) fullRender();
+      var g = geomById.get(id);
+      if (!g) return;
+      var targetY = Math.max(0, g.y - state.vpH * 0.35);
+      var targetX = Math.max(0, (g.kind === 'milestone' ? g.cx : g.barX) - state.vpW * 0.25);
+      bodyScrollEl.scrollTop = targetY;
+      sidebarScrollEl.scrollTop = targetY;
+      bodyScrollEl.scrollLeft = targetX;
+      axisScrollEl.scrollLeft = targetX;
+      state.scrollTop = targetY;
+      state.scrollLeft = targetX;
+      renderViewport();
+      renderInspector();
+    }
+
+    // --- Populate static dropdowns & checkboxes ---
+    if (!UI.includeHeader) document.getElementById('pg-topbar').style.display = 'none';
+    var colorSel = document.getElementById('pg-color-by');
+    var cOpts = '<option value="">Default (Item / Phase)</option>';
+    for (var fi = 0; fi < ALL_FIELDS.length; fi++) {
+      cOpts += '<option value="' + esc(ALL_FIELDS[fi].name) + '">' + esc(ALL_FIELDS[fi].name) + '</option>';
+    }
+    colorSel.innerHTML = cOpts;
+    colorSel.value = state.colorByField || '';
+
+    document.getElementById('pg-opt-compact').checked = state.compact;
+    document.getElementById('pg-opt-deps').checked = state.showDependencies;
+    document.getElementById('pg-opt-progress').checked = state.showProgress;
+    document.getElementById('pg-opt-weekends').checked = state.showWeekends;
+    document.getElementById('pg-opt-assignees').checked = state.showAssignees;
+    document.getElementById('pg-range-start').value = state.dateRange.start || '';
+    document.getElementById('pg-range-end').value = state.dateRange.end || '';
+    document.getElementById('pg-range-hide').checked = state.dateRange.hideOutside !== false;
+
+    // --- Event Wiring ---
+    var rafPending = false;
+    function scheduleViewportRender() {
+      if (rafPending) return;
+      rafPending = true;
+      var run = function () { rafPending = false; renderViewport(); };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+      else run();
+    }
+
+    var syncSource = '';
+    sidebarScrollEl.addEventListener('scroll', function () {
+      state.scrollTop = sidebarScrollEl.scrollTop;
+      if (syncSource !== 'body') {
+        syncSource = 'side';
+        bodyScrollEl.scrollTop = state.scrollTop;
+        setTimeout(function () { syncSource = ''; }, 0);
+      }
+      scheduleViewportRender();
+    });
+    bodyScrollEl.addEventListener('scroll', function () {
+      state.scrollTop = bodyScrollEl.scrollTop;
+      state.scrollLeft = bodyScrollEl.scrollLeft;
+      axisScrollEl.scrollLeft = state.scrollLeft;
+      if (syncSource !== 'side') {
+        syncSource = 'body';
+        sidebarScrollEl.scrollTop = state.scrollTop;
+        setTimeout(function () { syncSource = ''; }, 0);
+      }
+      scheduleViewportRender();
+    });
+
+    document.getElementById('pg-zoom-seg').addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-zoom]');
+      if (!btn) return;
+      state.zoom = btn.getAttribute('data-zoom');
+      fullRender();
+    });
+    document.getElementById('pg-today-btn').addEventListener('click', function () {
+      if (!layout || layout.todayX === null) return;
+      var x = Math.max(0, layout.todayX - state.vpW * 0.35);
+      bodyScrollEl.scrollLeft = x;
+      axisScrollEl.scrollLeft = x;
+      state.scrollLeft = x;
+      renderViewport();
+    });
+    document.getElementById('pg-expand-all').addEventListener('click', function () {
+      state.collapsed.clear();
+      fullRender();
+    });
+    document.getElementById('pg-collapse-all').addEventListener('click', function () {
+      itemById.forEach(function (it) {
+        if (it.type === 'group' || (it.type === 'task' && it.children && it.children.length > 0)) {
+          state.collapsed.add(it.id);
+        }
+      });
+      fullRender();
+    });
+    document.getElementById('pg-theme-btn').addEventListener('click', function () {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      swatchCache.clear();
+      fullRender();
+    });
+    document.getElementById('pg-print-btn').addEventListener('click', function () { window.print(); });
+
+    var searchTimer = null;
+    document.getElementById('pg-search').addEventListener('input', function (e) {
+      var v = e.target.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () { state.query = v; fullRender(); }, 80);
+    });
+    colorSel.addEventListener('change', function (e) {
+      state.colorByField = e.target.value || null;
+      fullRender();
+    });
+
+    function closeAllPopovers(exceptId) {
+      ['pg-view-pop', 'pg-cols-pop', 'pg-filter-pop', 'pg-range-pop'].forEach(function (id) {
+        if (id !== exceptId) document.getElementById(id).classList.add('hidden');
+      });
+    }
+    [['pg-view-btn','pg-view-pop'], ['pg-cols-btn','pg-cols-pop'], ['pg-filter-btn','pg-filter-pop'], ['pg-range-btn','pg-range-pop']].forEach(function (pair) {
+      document.getElementById(pair[0]).addEventListener('click', function (e) {
+        e.stopPropagation();
+        var pop = document.getElementById(pair[1]);
+        var willOpen = pop.classList.contains('hidden');
+        closeAllPopovers(pair[1]);
+        if (willOpen) { renderPopovers(); pop.classList.remove('hidden'); }
+        else pop.classList.add('hidden');
+      });
+    });
+    document.addEventListener('click', function (e) {
+      if (!e.target.closest('.pg-pop-wrap')) closeAllPopovers('');
+    });
+
+    document.getElementById('pg-opt-compact').addEventListener('change', function (e) { state.compact = e.target.checked; fullRender(); });
+    document.getElementById('pg-opt-deps').addEventListener('change', function (e) { state.showDependencies = e.target.checked; fullRender(); });
+    document.getElementById('pg-opt-progress').addEventListener('change', function (e) { state.showProgress = e.target.checked; fullRender(); });
+    document.getElementById('pg-opt-weekends').addEventListener('change', function (e) { state.showWeekends = e.target.checked; fullRender(); });
+    document.getElementById('pg-opt-assignees').addEventListener('change', function (e) { state.showAssignees = e.target.checked; fullRender(); });
+
+    document.getElementById('pg-cols-pop').addEventListener('change', function (e) {
+      var col = e.target.getAttribute('data-col-toggle');
+      if (!col) return;
+      var idx = state.visibleColumns.indexOf(col);
+      if (e.target.checked && idx === -1) state.visibleColumns.push(col);
+      else if (!e.target.checked && idx !== -1) state.visibleColumns.splice(idx, 1);
+      fullRender();
+    });
+
+    document.getElementById('pg-filter-pop').addEventListener('click', function (e) {
+      var tab = e.target.closest('button[data-ftab]');
+      if (tab) {
+        state.filterTab = tab.getAttribute('data-ftab');
+        state.filterValQuery = '';
+        renderPopovers();
+      }
+    });
+    document.getElementById('pg-filter-pop').addEventListener('input', function (e) {
+      if (e.target.id === 'pg-fval-search') {
+        state.filterValQuery = e.target.value;
+        renderPopovers();
+        var inp = document.getElementById('pg-fval-search');
+        if (inp) { inp.focus(); inp.selectionStart = inp.selectionEnd = inp.value.length; }
+      }
+    });
+    document.getElementById('pg-filter-pop').addEventListener('change', function (e) {
+      var f = e.target.getAttribute('data-ffield'), v = e.target.getAttribute('data-fval');
+      if (!f || v === null) return;
+      var cur = state.fieldFilters[f] || [];
+      if (e.target.checked) { if (cur.indexOf(v) === -1) cur.push(v); state.fieldFilters[f] = cur; }
+      else { cur = cur.filter(function (x) { return x !== v; }); if (cur.length) state.fieldFilters[f] = cur; else delete state.fieldFilters[f]; }
+      fullRender();
+    });
+
+    function onRangeChanged(autoFit) {
+      var s = document.getElementById('pg-range-start').value || null;
+      var en = document.getElementById('pg-range-end').value || null;
+      var hide = document.getElementById('pg-range-hide').checked;
+      state.dateRange = { start: s, end: en, hideOutside: hide };
+      if (autoFit && s && en) {
+        var sd = parseIso(s), ed = parseIso(en);
+        if (sd !== null && ed !== null && ed >= sd) {
+          var sp = ed - sd + 1;
+          var px = sp * (DAY_WIDTH[state.zoom] || 19);
+          if (px < 280 || px > 16000) state.zoom = pickZoomForSpan(sp);
+        }
+      }
+      bodyScrollEl.scrollLeft = 0; axisScrollEl.scrollLeft = 0; state.scrollLeft = 0;
+      fullRender();
+    }
+    document.getElementById('pg-range-start').addEventListener('change', function () { onRangeChanged(true); });
+    document.getElementById('pg-range-end').addEventListener('change', function () { onRangeChanged(true); });
+    document.getElementById('pg-range-hide').addEventListener('change', function () { onRangeChanged(false); });
+    document.getElementById('pg-range-reset').addEventListener('click', function () {
+      document.getElementById('pg-range-start').value = '';
+      document.getElementById('pg-range-end').value = '';
+      state.dateRange = { start: null, end: null, hideOutside: true };
+      fullRender();
+    });
+
+    activeChipsEl.addEventListener('click', function (e) {
+      if (e.target.getAttribute('data-clear-range')) {
+        document.getElementById('pg-range-start').value = '';
+        document.getElementById('pg-range-end').value = '';
+        state.dateRange = { start: null, end: null, hideOutside: true };
+        fullRender();
+      } else if (e.target.getAttribute('data-clear-field')) {
+        delete state.fieldFilters[e.target.getAttribute('data-clear-field')];
+        fullRender();
+      } else if (e.target.getAttribute('data-clear-sort')) {
+        state.sort = null;
+        fullRender();
+      }
+    });
+
+    sidebarHdrEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-sort]');
+      if (!btn) return;
+      var col = btn.getAttribute('data-sort');
+      if (!state.sort || state.sort.column !== col) state.sort = { column: col, direction: 'asc' };
+      else if (state.sort.direction === 'asc') state.sort = { column: col, direction: 'desc' };
+      else state.sort = null;
+      fullRender();
+    });
+
+    sidebarRowsEl.addEventListener('click', function (e) {
+      var tog = e.target.closest('button[data-toggle]');
+      if (tog) {
+        var tid = tog.getAttribute('data-toggle');
+        if (state.collapsed.has(tid)) state.collapsed.delete(tid);
+        else state.collapsed.add(tid);
+        fullRender();
+        return;
+      }
+      var row = e.target.closest('.pg-row[data-id]');
+      if (row) {
+        state.selectedId = row.getAttribute('data-id');
+        renderViewport();
+        renderInspector();
+      }
+    });
+
+    bodySpacerEl.addEventListener('click', function (e) {
+      var g = e.target.closest('g[data-id]');
+      state.selectedId = g ? g.getAttribute('data-id') : null;
+      renderViewport();
+      renderInspector();
+    });
+
+    bodySpacerEl.addEventListener('mousemove', function (e) {
+      var g = e.target.closest('g[data-id]');
+      var id = g ? g.getAttribute('data-id') : null;
+      if (id !== state.hoveredId) {
+        state.hoveredId = id;
+        scheduleViewportRender();
+      }
+      if (id) {
+        var gm = geomById.get(id);
+        if (gm && gm.kind !== 'empty') {
+          var it = gm.row.item;
+          var info = it.type === 'milestone' ? it.date : (gm.row.start + ' → ' + gm.row.end);
+          tooltipEl.innerHTML = '<strong>' + esc(it.name) + '</strong><div style="opacity:0.75;" class="pg-num">' + esc(info) + (gm.row.progress !== null && state.showProgress ? (' · ' + gm.row.progress + '%') : '') + '</div>';
+          tooltipEl.style.display = 'block';
+          tooltipEl.style.left = Math.min(window.innerWidth - 310, e.clientX + 14) + 'px';
+          tooltipEl.style.top = Math.max(8, e.clientY - 46) + 'px';
+          return;
+        }
+      }
+      tooltipEl.style.display = 'none';
+    });
+    bodySpacerEl.addEventListener('mouseleave', function () {
+      tooltipEl.style.display = 'none';
+      if (state.hoveredId !== null) { state.hoveredId = null; scheduleViewportRender(); }
+    });
+
+    document.getElementById('pg-insp-close').addEventListener('click', function () {
+      state.selectedId = null;
+      renderViewport();
+      renderInspector();
+    });
+    inspBodyEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-jump]');
+      if (btn) jumpToItem(btn.getAttribute('data-jump'));
+    });
+
+    // Resizable sidebar splitter
+    document.getElementById('pg-splitter').addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      var sx = e.clientX, sw = sidebarEl.getBoundingClientRect().width;
+      function mv(ev) {
+        state.sidebarWidth = Math.max(220, Math.min(720, sw + (ev.clientX - sx)));
+        renderSidebarHeader();
+      }
+      function up() { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); }
+      window.addEventListener('pointermove', mv);
+      window.addEventListener('pointerup', up);
+    });
+
+    window.addEventListener('keydown', function (e) {
+      var tag = document.activeElement && document.activeElement.tagName;
+      var typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (e.key === 'Escape') {
+        closeAllPopovers('');
+        if (state.selectedId) { state.selectedId = null; renderViewport(); renderInspector(); }
+      } else if (!typing && e.key === '/') {
+        e.preventDefault();
+        document.getElementById('pg-search').focus();
+      } else if (!typing && (e.key === 't' || e.key === 'T')) {
+        document.getElementById('pg-today-btn').click();
+      }
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(function () { scheduleViewportRender(); }).observe(bodyScrollEl);
+    } else {
+      window.addEventListener('resize', scheduleViewportRender);
+    }
+
+    // Initial render
+    fullRender();
+    if (layout.todayX !== null && !state.dateRange.start) {
+      var initX = Math.max(0, layout.todayX - state.vpW * 0.3);
+      bodyScrollEl.scrollLeft = initX;
+      axisScrollEl.scrollLeft = initX;
+      state.scrollLeft = initX;
+      renderViewport();
+    }
+  })();
+  </script>
+</body>
+</html>`;
+}

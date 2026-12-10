@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   FileCode2,
+  Globe,
   Image as ImageIcon,
   X,
 } from 'lucide-react';
@@ -14,6 +15,7 @@ import { useIconCacheVersion } from '@/components/CharmIcon';
 import { addDays, epochDayToIso, todayIso } from '@/core/dates';
 import {
   copySvgToClipboard,
+  downloadHtml,
   downloadPng,
   downloadSvg,
   exceedsPngCanvasLimit,
@@ -155,6 +157,8 @@ export function ExportModal() {
       const targetPage = onlyCurrentPage ? safePageIdx : undefined;
       if (options.format === 'svg') {
         await downloadSvg(project, options, layoutOpts, targetPage);
+      } else if (options.format === 'html') {
+        await downloadHtml(project, options, layoutOpts);
       } else {
         await downloadPng(project, options, layoutOpts, targetPage);
       }
@@ -620,11 +624,12 @@ export function ExportModal() {
               <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-1.5">
                 Format
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
-                    { id: 'svg', label: 'SVG Vector', Icon: FileCode2 },
-                    { id: 'png', label: 'PNG Image', Icon: ImageIcon },
+                    { id: 'svg', label: 'SVG', Icon: FileCode2 },
+                    { id: 'png', label: 'PNG', Icon: ImageIcon },
+                    { id: 'html', label: 'HTML', Icon: Globe },
                   ] as const
                 ).map(({ id, label, Icon }) => {
                   const active = options.format === id;
@@ -633,7 +638,7 @@ export function ExportModal() {
                       key={id}
                       type="button"
                       onClick={() => setOptions((o) => ({ ...o, format: id }))}
-                      className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                      className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
                         active
                           ? isDark
                             ? 'border-indigo-400 bg-indigo-500/20 text-indigo-200'
@@ -649,6 +654,11 @@ export function ExportModal() {
                   );
                 })}
               </div>
+              {options.format === 'html' && (
+                <p className="text-[10.5px] opacity-65 mt-1.5 leading-snug">
+                  Standalone offline read-only Gantt viewer — recipients can scroll (2D virtualized), zoom (Day–Decade), search, filter, sort, collapse phases, change date ranges, and inspect details in any browser without installing Plott.
+                </p>
+              )}
             </div>
 
             {/* PNG Scale */}
@@ -838,17 +848,19 @@ export function ExportModal() {
                 <span>
                   {busy
                     ? 'Rendering…'
-                    : pageCount > 1
-                      ? options.format === 'svg'
-                        ? `Download All ${pageCount} Slides (.svg)`
-                        : `Download All ${pageCount} Slides (.png ${options.scale}x)`
-                      : options.format === 'svg'
-                        ? 'Download .svg'
-                        : `Download .png (${options.scale}x)`}
+                    : options.format === 'html'
+                      ? 'Download Interactive Gantt (.html)'
+                      : pageCount > 1
+                        ? options.format === 'svg'
+                          ? `Download All ${pageCount} Slides (.svg)`
+                          : `Download All ${pageCount} Slides (.png ${options.scale}x)`
+                        : options.format === 'svg'
+                          ? 'Download .svg'
+                          : `Download .png (${options.scale}x)`}
                 </span>
               </button>
 
-              {pageCount > 1 && (
+              {pageCount > 1 && options.format !== 'html' && (
                 <button
                   type="button"
                   disabled={busy || pngTooLarge}

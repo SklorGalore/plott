@@ -1,5 +1,6 @@
 import { preloadIconsForProject } from './icons';
 import type { LayoutOptions } from './layout';
+import { renderStandaloneHtml } from './renderHtml';
 import {
   getSvgDimensions,
   planExportPages,
@@ -165,4 +166,16 @@ export async function downloadPng(
       await new Promise((r) => setTimeout(r, 150));
     }
   }
+}
+
+export async function downloadHtml(
+  project: GanttProject,
+  options: Partial<ExportOptions> = {},
+  layoutOptions: LayoutOptions = {},
+): Promise<void> {
+  await preloadIconsForProject(project);
+  const html = renderStandaloneHtml(project, options, layoutOptions);
+  const slug = slugifyFilename(project.title);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  triggerDownload(blob, `${slug}.html`);
 }

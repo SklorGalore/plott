@@ -208,7 +208,7 @@ export interface ExportOptions {
   slideFit: SlideFitMode;
   barLabels: BarLabelMode;
   includeColumns: boolean;
-  format: 'svg' | 'png';
+  format: 'svg' | 'png' | 'html';
   scale: 1 | 2 | 3;
   background: 'card' | 'transparent';
   includeHeader: boolean;

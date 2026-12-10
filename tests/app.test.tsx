@@ -91,5 +91,7 @@ describe('App UI integration', () => {
     expect(screen.getByText('Report / Doc')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Report \/ Doc/i }));
     expect(screen.getByAltText(/Preview of Q3 Platform Delivery/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^HTML$/i }));
+    expect(screen.getByRole('button', { name: /Download Interactive Gantt \(\.html\)/i })).toBeTruthy();
   });
 });
