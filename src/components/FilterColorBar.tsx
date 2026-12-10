@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  CalendarRange,
   Check,
   Columns3,
   Filter,
@@ -12,8 +13,18 @@ import {
 } from 'lucide-react';
 import { CharmIcon, CharmPicker } from '@/components/CharmIcon';
 import {
+  addDays,
+  isValidIsoDate,
+  parseIsoToEpochDay,
+  pickZoomForDateSpan,
+  todayIso,
+} from '@/core/dates';
+import { DAY_WIDTH_BY_ZOOM } from '@/core/layout';
+import {
   buildFieldColorMapping,
+  hasActiveDateRange,
   hasActiveFilter,
+  normalizeDateRange,
   SORT_COL_NAME,
   SORT_COL_START,
 } from '@/core/metadata';
@@ -38,10 +49,13 @@ export function FilterColorBar({
     filter,
     sort,
     setFilterQuery,
+    setDateRange,
+    clearDateRange,
     toggleFilterValue,
     clearFilterField,
     clearFilters,
     clearSort,
+    updateSettings,
     toggleVisibleColumn,
     addVisibleColumn,
     setColorByField,
@@ -53,7 +67,7 @@ export function FilterColorBar({
   const isDark = settings.theme === 'dark';
   const theme = THEME_TOKENS[settings.theme];
 
-  const [openMenu, setOpenMenu] = useState<'none' | 'columns' | 'filter' | 'color-val'>('none');
+  const [openMenu, setOpenMenu] = useState<'none' | 'columns' | 'filter' | 'date-range' | 'color-val'>('none');
   const [editingColorValue, setEditingColorValue] = useState<string | null>(null);
   const [newColDraft, setNewColDraft] = useState('');
   const [selectedFilterField, setSelectedFilterField] = useState<string>('');
@@ -81,9 +95,57 @@ export function FilterColorBar({
   }, [openMenu]);
 
   const activeFilter = hasActiveFilter(filter);
+  const dateRangeActive = hasActiveDateRange(filter.dateRange);
+  const normalizedDateRange = normalizeDateRange(filter.dateRange);
   const activeFilterEntries = Object.entries(filter.fields).filter(
     ([, vals]) => vals.length > 0,
   );
+
+  const applyViewDateRange = (
+    nextStart: string | null,
+    nextEnd: string | null,
+    hideOutside = normalizedDateRange.hideOutside,
+    autoFitZoom = true,
+  ) => {
+    const start = nextStart && isValidIsoDate(nextStart) ? nextStart : null;
+    let end = nextEnd && isValidIsoDate(nextEnd) ? nextEnd : null;
+    if (start && end && end < start) end = start;
+    setDateRange(start || end ? { start, end, hideOutside } : undefined);
+
+    if (autoFitZoom && start && end) {
+      const sDay = parseIsoToEpochDay(start);
+      const eDay = parseIsoToEpochDay(end);
+      if (sDay !== null && eDay !== null) {
+        const spanDays = Math.max(1, eDay - sDay + 1);
+        const currPx = spanDays * DAY_WIDTH_BY_ZOOM[settings.zoom];
+        if (currPx < 280 || currPx > 16000) {
+          updateSettings({ zoom: pickZoomForDateSpan(spanDays) });
+        }
+      }
+    }
+  };
+
+  const applyDatePreset = (preset: 'this-year' | '90d' | '12m' | '5y') => {
+    const today = todayIso();
+    const year = today.slice(0, 4);
+    if (preset === 'this-year') {
+      applyViewDateRange(`${year}-01-01`, `${year}-12-31`);
+    } else if (preset === '90d') {
+      applyViewDateRange(today, addDays(today, 90));
+    } else if (preset === '12m') {
+      applyViewDateRange(today, addDays(today, 365));
+    } else {
+      applyViewDateRange(today, addDays(today, 365 * 5));
+    }
+  };
+
+  const dateRangeLabel = dateRangeActive
+    ? normalizedDateRange.start && normalizedDateRange.end
+      ? `${normalizedDateRange.start} → ${normalizedDateRange.end}`
+      : normalizedDateRange.start
+        ? `From ${normalizedDateRange.start}`
+        : `Until ${normalizedDateRange.end}`
+    : null;
 
   const colorByInfo = useMemo(
     () => (settings.colorByField ? fields.find((f) => f.name === settings.colorByField) : null),
@@ -397,6 +459,143 @@ export function FilterColorBar({
             </div>
           )}
         </div>
+
+        {/* Date Range Popover */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === 'date-range' ? 'none' : 'date-range')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              openMenu === 'date-range' || dateRangeActive ? activeBtnCls : btnCls
+            }`}
+            title="Set custom viewing date range"
+          >
+            <CalendarRange className="w-3.5 h-3.5" />
+            <span>Date Range</span>
+          </button>
+
+          {openMenu === 'date-range' && (
+            <div
+              className={`absolute left-0 mt-1.5 w-76 rounded-xl border p-3 z-50 space-y-3 ${popoverCls}`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider opacity-55">
+                  Viewing Date Range
+                </span>
+                {dateRangeActive && (
+                  <button
+                    type="button"
+                    onClick={() => clearDateRange()}
+                    className="text-[11px] text-indigo-500 hover:underline font-medium cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider opacity-55 mb-1">
+                    From
+                  </label>
+                  <input
+                    type="date"
+                    aria-label="View start date"
+                    value={filter.dateRange?.start ?? ''}
+                    onChange={(e) =>
+                      applyViewDateRange(
+                        e.target.value || null,
+                        filter.dateRange?.end ?? null,
+                      )
+                    }
+                    className={`w-full rounded-lg border px-2 py-1 text-xs tabular-nums focus:outline-none ${
+                      isDark
+                        ? 'bg-[#090B0E] border-[#252D3C] text-zinc-100 focus:border-indigo-400'
+                        : 'bg-white border-zinc-200 text-zinc-900 focus:border-indigo-500'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider opacity-55 mb-1">
+                    To
+                  </label>
+                  <input
+                    type="date"
+                    aria-label="View end date"
+                    value={filter.dateRange?.end ?? ''}
+                    min={filter.dateRange?.start ?? undefined}
+                    onChange={(e) =>
+                      applyViewDateRange(
+                        filter.dateRange?.start ?? null,
+                        e.target.value || null,
+                      )
+                    }
+                    className={`w-full rounded-lg border px-2 py-1 text-xs tabular-nums focus:outline-none ${
+                      isDark
+                        ? 'bg-[#090B0E] border-[#252D3C] text-zinc-100 focus:border-indigo-400'
+                        : 'bg-white border-zinc-200 text-zinc-900 focus:border-indigo-500'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    ['this-year', 'This Year'],
+                    ['90d', 'Next 90d'],
+                    ['12m', 'Next 12m'],
+                    ['5y', 'Next 5y'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => applyDatePreset(id)}
+                    className={`px-2 py-0.5 rounded-md border text-[11px] font-medium cursor-pointer transition-colors ${btnCls}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex items-center justify-between text-xs cursor-pointer pt-1.5 border-t border-current/10">
+                <span>Only show items in range</span>
+                <input
+                  type="checkbox"
+                  checked={normalizedDateRange.hideOutside}
+                  onChange={(e) =>
+                    applyViewDateRange(
+                      filter.dateRange?.start ?? null,
+                      filter.dateRange?.end ?? null,
+                      e.target.checked,
+                      false,
+                    )
+                  }
+                  className="accent-indigo-600 w-3.5 h-3.5 cursor-pointer"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+
+        {/* Active date range chip */}
+        {dateRangeLabel && (
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border tabular-nums ${activeBtnCls}`}
+          >
+            <CalendarRange className="w-3 h-3 opacity-75" />
+            <span className="font-semibold">{dateRangeLabel}</span>
+            <button
+              type="button"
+              onClick={() => clearDateRange()}
+              aria-label="Clear date range"
+              className="opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        )}
 
         {/* Active filter pills */}
         {activeFilterEntries.map(([field, vals]) => (

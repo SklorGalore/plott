@@ -1,8 +1,9 @@
-import { parseIsoToEpochDay } from './dates';
+import { isValidIsoDate, parseIsoToEpochDay } from './dates';
 import { getSwatch } from './themes';
 import {
   COLOR_TOKENS,
   type ColorToken,
+  type DateRangeFilter,
   type FilterState,
   type FlatRow,
   type GanttItem,
@@ -236,15 +237,44 @@ export function createIconResolver(
   };
 }
 
+export interface NormalizedDateRange {
+  start: string | null;
+  end: string | null;
+  hideOutside: boolean;
+}
+
+export function normalizeDateRange(dateRange?: DateRangeFilter): NormalizedDateRange {
+  const rawStart = dateRange?.start?.trim() || null;
+  const rawEnd = dateRange?.end?.trim() || null;
+  const start = rawStart && isValidIsoDate(rawStart) ? rawStart : null;
+  let end = rawEnd && isValidIsoDate(rawEnd) ? rawEnd : null;
+  if (start && end && end < start) {
+    end = start;
+  }
+  return {
+    start,
+    end,
+    hideOutside: dateRange?.hideOutside !== false,
+  };
+}
+
+export function hasActiveDateRange(dateRange?: DateRangeFilter): boolean {
+  const norm = normalizeDateRange(dateRange);
+  return norm.start !== null || norm.end !== null;
+}
+
 export function hasActiveFilter(filter?: FilterState): boolean {
   if (!filter) return false;
   if (filter.query.trim().length > 0) return true;
+  if (hasActiveDateRange(filter.dateRange)) return true;
   return Object.values(filter.fields).some((vals) => vals.length > 0);
 }
 
 interface PreparedFilter {
   query: string;
   fieldEntries: [string, Set<string>][];
+  dateStart: string | null;
+  dateEnd: string | null;
 }
 
 function prepareFilter(filter: FilterState): PreparedFilter {
@@ -255,11 +285,29 @@ function prepareFilter(filter: FilterState): PreparedFilter {
       fieldEntries.push([field, new Set(allowed)]);
     }
   }
-  return { query, fieldEntries };
+  const range = normalizeDateRange(filter.dateRange);
+  const filterByDate = range.hideOutside && (range.start !== null || range.end !== null);
+  return {
+    query,
+    fieldEntries,
+    dateStart: filterByDate ? range.start : null,
+    dateEnd: filterByDate ? range.end : null,
+  };
 }
 
 function itemMatchesPreparedFilter(item: GanttItem, prepared: PreparedFilter): boolean {
-  const { query: q, fieldEntries } = prepared;
+  const { query: q, fieldEntries, dateStart, dateEnd } = prepared;
+  if (dateStart !== null || dateEnd !== null) {
+    if (item.type === 'milestone') {
+      if (dateStart !== null && item.date < dateStart) return false;
+      if (dateEnd !== null && item.date > dateEnd) return false;
+    } else if (item.type === 'task') {
+      // Overlap check: task [start, end] overlaps [dateStart, dateEnd]
+      if (dateStart !== null && item.end < dateStart) return false;
+      if (dateEnd !== null && item.start > dateEnd) return false;
+    }
+  }
+
   if (q) {
     let matchedQuery = item.name.toLowerCase().includes(q);
     if (!matchedQuery && item.type !== 'group') {
@@ -324,6 +372,14 @@ export function filterProjectItems(
     return { items, totalLeafCount, matchedLeafCount: totalLeafCount };
   }
   const preparedFilter = prepareFilter(filter);
+  const needsPrune =
+    preparedFilter.query.length > 0 ||
+    preparedFilter.fieldEntries.length > 0 ||
+    preparedFilter.dateStart !== null ||
+    preparedFilter.dateEnd !== null;
+  if (!needsPrune) {
+    return { items, totalLeafCount, matchedLeafCount: totalLeafCount };
+  }
 
   function prune(list: GanttItem[], inheritedMeta?: Record<string, string>): GanttItem[] {
     const kept: GanttItem[] = [];

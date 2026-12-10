@@ -12,12 +12,14 @@ import {
   collectMetadataFields,
   getFieldValueIcon,
   getItemFieldValue,
+  normalizeDateRange,
   type LegendEntry,
 } from './metadata';
 import { getSwatch, THEME_TOKENS } from './themes';
 import {
   DEFAULT_EXPORT_OPTIONS,
   type BarLabelMode,
+  type DateRangeFilter,
   type ExportOptions,
   type ExportPreset,
   type FlatRow,
@@ -683,7 +685,7 @@ function renderSinglePageSvg(
           parts.push(
             renderCharmSvgString(
               geom.row.resolvedIcon,
-              bx + 8,
+              timelineX + Math.max(0, geom.barX) + 8,
               bodyY + geom.centerY - 6,
               12,
               swatch.textOnBar,
@@ -842,6 +844,7 @@ export interface ExportPlan {
   pageCount: number;
   comfortableSlideRowH: number;
   availableBodyH: number;
+  hasExplicitEndClip: boolean;
 }
 
 /**
@@ -892,9 +895,26 @@ export function planExportPages(
     layoutOptions.metadataFields ??
     collectMetadataFields(project.items, settings.visibleColumns);
 
+  // Resolve custom export date range (explicit ExportOptions override takes precedence over active view filter)
+  const explicitExportRange: DateRangeFilter | undefined =
+    options.dateRangeMode === 'custom' &&
+    (options.customStartDate.trim() || options.customEndDate.trim())
+      ? {
+          start: options.customStartDate.trim() || null,
+          end: options.customEndDate.trim() || null,
+          hideOutside: options.hideOutsideDateRange,
+        }
+      : undefined;
+
+  const effectiveDateRange = normalizeDateRange(
+    explicitExportRange ?? layoutOptions.dateRangeOverride ?? layoutOptions.filter?.dateRange,
+  );
+  const hasExplicitEndClip = effectiveDateRange.end !== null;
+
   // Full probe layout to compute unified date bounds, row list, and fitted dayWidth once
   const probe = computeChartLayout(project, {
     ...layoutOptions,
+    dateRangeOverride: explicitExportRange ?? layoutOptions.dateRangeOverride,
     metadataFields,
     tightBounds: useTightBounds,
     densityOverride,
@@ -924,7 +944,7 @@ export function planExportPages(
       axisZoomOverride: pass1Zoom,
     });
 
-    const overflowPx = measureRightOverflow(pass1Layout);
+    const overflowPx = hasExplicitEndClip ? 0 : measureRightOverflow(pass1Layout);
     if (overflowPx > 8 && targetTimelineW - overflowPx >= 260) {
       fittedDayWidth = Math.max(
         0.02,
@@ -986,6 +1006,7 @@ export function planExportPages(
     pageCount: rowPages.length,
     comfortableSlideRowH,
     availableBodyH,
+    hasExplicitEndClip,
   };
 }
 
@@ -1018,6 +1039,7 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
     allRows,
     comfortableSlideRowH,
     availableBodyH,
+    hasExplicitEndClip,
   } = plan;
 
   if (presetInfo.targetWidth && presetInfo.targetHeight) {
@@ -1042,7 +1064,7 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
       });
       const effW = Math.max(
         targetTimelineW ?? pageLayout.timelineWidth,
-        pageLayout.timelineWidth + measureRightOverflow(pageLayout),
+        pageLayout.timelineWidth + (hasExplicitEndClip ? 0 : measureRightOverflow(pageLayout)),
       );
       return renderSinglePageSvg(
         project,
@@ -1081,7 +1103,7 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
     });
     const effW = Math.max(
       targetTimelineW ?? singleLayout.timelineWidth,
-      singleLayout.timelineWidth + measureRightOverflow(singleLayout),
+      singleLayout.timelineWidth + (hasExplicitEndClip ? 0 : measureRightOverflow(singleLayout)),
     );
     return renderSinglePageSvg(
       project,
@@ -1118,7 +1140,7 @@ export function renderExportPage(plan: ExportPlan, pageIndex: number): string {
     axisZoomOverride: presetInfo.targetWidth ? fittedAxisZoom : layoutOptions.axisZoomOverride,
   });
 
-  const overflow = measureRightOverflow(finalLayout);
+  const overflow = hasExplicitEndClip ? 0 : measureRightOverflow(finalLayout);
   const effW = targetTimelineW
     ? Math.max(targetTimelineW, finalLayout.timelineWidth + overflow)
     : finalLayout.timelineWidth + overflow;

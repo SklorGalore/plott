@@ -10,12 +10,14 @@ import {
   createColorResolver,
   createIconResolver,
   filterProjectItems,
+  normalizeDateRange,
   sortProjectItems,
   type MetadataFieldInfo,
 } from './metadata';
 import { flattenVisibleRows, getProjectDateBounds } from './tree';
 import type {
   BarLabelMode,
+  DateRangeFilter,
   Density,
   FilterState,
   FlatRow,
@@ -124,6 +126,8 @@ export interface LayoutOptions {
   todayOverride?: string;
   /** Optional active filter state */
   filter?: FilterState;
+  /** Optional custom date range override (takes precedence over filter.dateRange) */
+  dateRangeOverride?: DateRangeFilter;
   /** Optional active column sort state */
   sort?: SortState | null;
   /** Optional precomputed metadata fields to avoid redundant full-tree scans */
@@ -328,6 +332,17 @@ export function computeChartLayout(
   options: LayoutOptions = {},
 ): ChartLayout {
   const { settings, items } = project;
+  const effectiveDateRange = normalizeDateRange(
+    options.dateRangeOverride ?? options.filter?.dateRange,
+  );
+  const effectiveFilter: FilterState | undefined = options.dateRangeOverride
+    ? {
+        query: options.filter?.query ?? '',
+        fields: options.filter?.fields ?? {},
+        dateRange: options.dateRangeOverride,
+      }
+    : options.filter;
+
   let rows: FlatRow[];
   let totalLeafCount = 0;
   let matchedLeafCount = 0;
@@ -341,7 +356,7 @@ export function computeChartLayout(
       options.boundsOverride ??
       getProjectDateBounds(items, settings.zoom, Boolean(options.tightBounds));
   } else {
-    const filtered = filterProjectItems(items, options.filter);
+    const filtered = filterProjectItems(items, effectiveFilter);
     totalLeafCount = filtered.totalLeafCount;
     matchedLeafCount = filtered.matchedLeafCount;
     if (options.rowsOverride) {
@@ -365,12 +380,40 @@ export function computeChartLayout(
   const effectiveDensity = options.densityOverride ?? settings.density;
   const barLabelMode: BarLabelMode = options.barLabelMode ?? 'auto';
 
-  const startDay = rawBounds.startDay;
+  let startDay = rawBounds.startDay;
   let endDay = rawBounds.endDay;
-  if (!options.tightBounds && !options.boundsOverride) {
+
+  // Apply custom date range window when bounds are not already locked by pagination
+  const hasExplicitEnd = Boolean(!options.boundsOverride && effectiveDateRange.end);
+  if (!options.boundsOverride) {
+    const customStartDay = effectiveDateRange.start
+      ? parseIsoToEpochDay(effectiveDateRange.start)
+      : null;
+    const customEndDay = effectiveDateRange.end
+      ? parseIsoToEpochDay(effectiveDateRange.end)
+      : null;
+
+    if (customStartDay !== null) {
+      startDay = customStartDay;
+    }
+    if (customEndDay !== null) {
+      endDay = customEndDay + 1; // inclusive end date
+    }
+    if (endDay <= startDay) {
+      if (customStartDay !== null && customEndDay === null) {
+        endDay = startDay + 30;
+      } else if (customEndDay !== null && customStartDay === null) {
+        startDay = endDay - 30;
+      } else {
+        endDay = startDay + 1;
+      }
+    }
+  }
+
+  if (!options.tightBounds && !options.boundsOverride && !hasExplicitEnd) {
     const minPx = Math.max(640, options.minTimelineWidth ?? 640);
     const minDaysForWidth = Math.ceil(minPx / dayWidth);
-    endDay = Math.max(rawBounds.endDay, startDay + minDaysForWidth);
+    endDay = Math.max(endDay, startDay + minDaysForWidth);
   }
   const totalDays = Math.max(1, endDay - startDay);
 
@@ -582,7 +625,10 @@ export function computeChartLayout(
     const labelText = row.item.name;
     const estimatedLabelW = estimateTextWidth(labelText, 11.5);
     const iconAllowance = row.resolvedIcon ? 16 : 0;
-    const fitsInside = h >= 15 && barWidth >= estimatedLabelW + iconAllowance + 20;
+    const visibleBarLeft = Math.max(0, barX);
+    const visibleBarRight = Math.min(timelineWidth, barX + barWidth);
+    const effectiveBarWidth = barX < 0 ? Math.max(0, visibleBarRight - visibleBarLeft) : barWidth;
+    const fitsInside = h >= 15 && effectiveBarWidth >= estimatedLabelW + iconAllowance + 20;
 
     let labelPlacement: 'inside' | 'right' | 'none' = 'none';
     if (barLabelMode === 'auto') {
@@ -607,7 +653,10 @@ export function computeChartLayout(
       milestoneSize: 0,
       labelText,
       labelPlacement,
-      labelX: labelPlacement === 'inside' ? barX + 10 + iconAllowance : barX + barWidth + 9,
+      labelX:
+        labelPlacement === 'inside'
+          ? visibleBarLeft + 10 + iconAllowance
+          : barX + barWidth + 9,
       secondaryLabel: barLabelMode === 'auto' ? assignee : undefined,
     };
   });

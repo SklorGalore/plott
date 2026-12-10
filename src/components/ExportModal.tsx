@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useIconCacheVersion } from '@/components/CharmIcon';
+import { addDays, epochDayToIso, todayIso } from '@/core/dates';
 import {
   copySvgToClipboard,
   downloadPng,
@@ -18,7 +19,11 @@ import {
   exceedsPngCanvasLimit,
 } from '@/core/export';
 import { preloadIconsForProject } from '@/core/icons';
-import { hasActiveFilter } from '@/core/metadata';
+import {
+  hasActiveDateRange,
+  hasActiveFilter,
+  normalizeDateRange,
+} from '@/core/metadata';
 import {
   EXPORT_PRESETS,
   getSvgDimensions,
@@ -28,6 +33,7 @@ import {
 import {
   DEFAULT_EXPORT_OPTIONS,
   type BarLabelMode,
+  type ExportDateRangeMode,
   type ExportOptions,
   type ExportPreset,
   type SlideFitMode,
@@ -63,6 +69,8 @@ export function ExportModal() {
   }, [drawer, project]);
 
   const filterActive = hasActiveFilter(filter);
+  const viewDateRangeActive = hasActiveDateRange(filter.dateRange);
+  const viewDateRange = normalizeDateRange(filter.dateRange);
   const layoutOpts = useMemo(
     () => ({
       filter: filterActive && options.useActiveFilter ? filter : undefined,
@@ -163,6 +171,61 @@ export function ExportModal() {
     window.setTimeout(() => setCopied(false), 1800);
   };
 
+  const handleSelectDateRangeMode = (mode: ExportDateRangeMode) => {
+    setPageIdx(0);
+    if (mode === 'custom' && !options.customStartDate && !options.customEndDate) {
+      const defaultStart =
+        viewDateRange.start ??
+        (plan ? epochDayToIso(plan.sharedBounds.startDay) : todayIso());
+      const defaultEnd =
+        viewDateRange.end ??
+        (plan
+          ? epochDayToIso(Math.max(plan.sharedBounds.startDay, plan.sharedBounds.endDay - 1))
+          : addDays(todayIso(), 90));
+      setOptions((o) => ({
+        ...o,
+        dateRangeMode: 'custom',
+        customStartDate: defaultStart,
+        customEndDate: defaultEnd,
+      }));
+      return;
+    }
+    setOptions((o) => ({ ...o, dateRangeMode: mode }));
+  };
+
+  const applyExportDatePreset = (preset: 'this-year' | '12m' | '5y' | 'view') => {
+    setPageIdx(0);
+    const today = todayIso();
+    const year = today.slice(0, 4);
+    if (preset === 'view' && viewDateRangeActive) {
+      setOptions((o) => ({
+        ...o,
+        dateRangeMode: 'custom',
+        customStartDate: viewDateRange.start ?? '',
+        customEndDate: viewDateRange.end ?? '',
+        hideOutsideDateRange: viewDateRange.hideOutside,
+      }));
+      return;
+    }
+    const start = preset === 'this-year' ? `${year}-01-01` : today;
+    const end =
+      preset === 'this-year'
+        ? `${year}-12-31`
+        : preset === '12m'
+          ? addDays(today, 365)
+          : addDays(today, 365 * 5);
+    setOptions((o) => ({
+      ...o,
+      dateRangeMode: 'custom',
+      customStartDate: start,
+      customEndDate: end,
+    }));
+  };
+
+  const effectiveRangeBadge = plan
+    ? `${epochDayToIso(plan.sharedBounds.startDay)} → ${epochDayToIso(Math.max(plan.sharedBounds.startDay, plan.sharedBounds.endDay - 1))}`
+    : null;
+
   const hasCustomColumns = (project.settings.visibleColumns?.length ?? 0) > 0;
 
   return (
@@ -259,6 +322,18 @@ export function ExportModal() {
                   >
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              )}
+
+              {effectiveRangeBadge && (
+                <div
+                  className={`text-[11px] tabular-nums px-2.5 py-1 rounded-full border ${
+                    isDark
+                      ? 'bg-[#131720] border-[#252D3C] text-zinc-400'
+                      : 'bg-white border-zinc-200 text-zinc-500'
+                  }`}
+                >
+                  {effectiveRangeBadge}
                 </div>
               )}
 
@@ -362,6 +437,147 @@ export function ExportModal() {
                 </div>
               </div>
             )}
+
+            {/* Export Date Range */}
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider opacity-60 mb-1.5">
+                Date Range
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    ['auto', 'Full / Active View'],
+                    ['custom', 'Custom Range'],
+                  ] as [ExportDateRangeMode, string][]
+                ).map(([mode, label]) => {
+                  const active = options.dateRangeMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => handleSelectDateRangeMode(mode)}
+                      className={`py-1.5 px-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                        active
+                          ? isDark
+                            ? 'border-indigo-400 bg-indigo-500/20 text-indigo-200'
+                            : 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                          : isDark
+                            ? 'border-[#252D3C] text-zinc-300 hover:bg-white/[0.04]'
+                            : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {options.dateRangeMode === 'auto' &&
+                viewDateRangeActive &&
+                options.useActiveFilter && (
+                  <div className="mt-1.5 text-[10.5px] opacity-70 tabular-nums">
+                    Using view range: {viewDateRange.start ?? '…'} → {viewDateRange.end ?? '…'}
+                  </div>
+                )}
+
+              {options.dateRangeMode === 'custom' && (
+                <div className="mt-2 space-y-2">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase tracking-wider opacity-55 mb-1">
+                        From
+                      </label>
+                      <input
+                        type="date"
+                        aria-label="Export start date"
+                        value={options.customStartDate}
+                        onChange={(e) => {
+                          setPageIdx(0);
+                          setOptions((o) => ({ ...o, customStartDate: e.target.value }));
+                        }}
+                        className={`w-full rounded-lg border px-2 py-1 text-xs tabular-nums focus:outline-none ${
+                          isDark
+                            ? 'bg-[#090B0E] border-[#252D3C] text-zinc-100 focus:border-indigo-400'
+                            : 'bg-white border-zinc-200 text-zinc-900 focus:border-indigo-500'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase tracking-wider opacity-55 mb-1">
+                        To
+                      </label>
+                      <input
+                        type="date"
+                        aria-label="Export end date"
+                        value={options.customEndDate}
+                        min={options.customStartDate || undefined}
+                        onChange={(e) => {
+                          setPageIdx(0);
+                          setOptions((o) => ({ ...o, customEndDate: e.target.value }));
+                        }}
+                        className={`w-full rounded-lg border px-2 py-1 text-xs tabular-nums focus:outline-none ${
+                          isDark
+                            ? 'bg-[#090B0E] border-[#252D3C] text-zinc-100 focus:border-indigo-400'
+                            : 'bg-white border-zinc-200 text-zinc-900 focus:border-indigo-500'
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        ['this-year', 'This Year'],
+                        ['12m', 'Next 12m'],
+                        ['5y', 'Next 5y'],
+                      ] as const
+                    ).map(([pid, label]) => (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() => applyExportDatePreset(pid)}
+                        className={`px-2 py-0.5 rounded-md border text-[10.5px] font-medium cursor-pointer transition-colors ${
+                          isDark
+                            ? 'border-[#252D3C] text-zinc-300 hover:bg-white/[0.06]'
+                            : 'border-zinc-200 text-zinc-600 hover:bg-zinc-50'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    {viewDateRangeActive && (
+                      <button
+                        type="button"
+                        onClick={() => applyExportDatePreset('view')}
+                        className={`px-2 py-0.5 rounded-md border text-[10.5px] font-medium cursor-pointer transition-colors ${
+                          isDark
+                            ? 'border-indigo-400/50 text-indigo-200 hover:bg-indigo-500/20'
+                            : 'border-indigo-300 text-indigo-700 hover:bg-indigo-50'
+                        }`}
+                      >
+                        From View
+                      </button>
+                    )}
+                  </div>
+
+                  <label className="flex items-center justify-between text-xs cursor-pointer">
+                    <span>Only include items in range</span>
+                    <input
+                      type="checkbox"
+                      checked={options.hideOutsideDateRange}
+                      onChange={(e) => {
+                        setPageIdx(0);
+                        setOptions((o) => ({
+                          ...o,
+                          hideOutsideDateRange: e.target.checked,
+                        }));
+                      }}
+                      className="accent-indigo-600 w-3.5 h-3.5 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
 
             {/* Bar Labels */}
             <div>

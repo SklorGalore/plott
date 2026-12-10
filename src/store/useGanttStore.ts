@@ -37,6 +37,7 @@ import {
 } from '@/core/tree';
 import {
   EMPTY_FILTER,
+  type DateRangeFilter,
   type FilterState,
   type GanttItem,
   type GanttProject,
@@ -85,6 +86,8 @@ type Action =
   | { type: 'SET_FIELD_VALUE_COLOR'; field: string; value: string; color: ItemColor | null }
   | { type: 'SET_FIELD_VALUE_ICON'; field: string; value: string; icon: string | null }
   | { type: 'SET_FILTER_QUERY'; query: string }
+  | { type: 'SET_DATE_RANGE'; dateRange: DateRangeFilter | undefined }
+  | { type: 'CLEAR_DATE_RANGE' }
   | { type: 'TOGGLE_FILTER_VALUE'; field: string; value: string }
   | { type: 'CLEAR_FILTER_FIELD'; field: string }
   | { type: 'CLEAR_FILTERS' }
@@ -380,6 +383,27 @@ function reducer(state: StoreState, action: Action): StoreState {
         filter: { ...state.filter, query: action.query },
       };
 
+    case 'SET_DATE_RANGE': {
+      const dr = action.dateRange;
+      const isEmpty = !dr || (!dr.start && !dr.end);
+      return {
+        ...state,
+        filter: {
+          ...state.filter,
+          dateRange: isEmpty ? undefined : dr,
+        },
+      };
+    }
+
+    case 'CLEAR_DATE_RANGE':
+      return {
+        ...state,
+        filter: {
+          ...state.filter,
+          dateRange: undefined,
+        },
+      };
+
     case 'TOGGLE_FILTER_VALUE': {
       const existing = state.filter.fields[action.field] ?? [];
       const nextVals = existing.includes(action.value)
@@ -506,6 +530,8 @@ interface GanttContextValue {
   setFieldValueColor: (field: string, value: string, color: ItemColor | null) => void;
   setFieldValueIcon: (field: string, value: string, icon: string | null) => void;
   setFilterQuery: (query: string) => void;
+  setDateRange: (dateRange: DateRangeFilter | undefined) => void;
+  clearDateRange: () => void;
   toggleFilterValue: (field: string, value: string) => void;
   clearFilterField: (field: string) => void;
   clearFilters: () => void;
@@ -663,6 +689,11 @@ export function GanttProvider({ children }: { children: ReactNode }) {
     (query: string) => dispatch({ type: 'SET_FILTER_QUERY', query }),
     [],
   );
+  const setDateRange = useCallback(
+    (dateRange: DateRangeFilter | undefined) => dispatch({ type: 'SET_DATE_RANGE', dateRange }),
+    [],
+  );
+  const clearDateRange = useCallback(() => dispatch({ type: 'CLEAR_DATE_RANGE' }), []);
   const toggleFilterValue = useCallback(
     (field: string, value: string) => dispatch({ type: 'TOGGLE_FILTER_VALUE', field, value }),
     [],
@@ -728,6 +759,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       setFieldValueColor,
       setFieldValueIcon,
       setFilterQuery,
+      setDateRange,
+      clearDateRange,
       toggleFilterValue,
       clearFilterField,
       clearFilters,
@@ -772,6 +805,8 @@ export function GanttProvider({ children }: { children: ReactNode }) {
       setFieldValueColor,
       setFieldValueIcon,
       setFilterQuery,
+      setDateRange,
+      clearDateRange,
       toggleFilterValue,
       clearFilterField,
       clearFilters,

@@ -931,9 +931,11 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                 const rx = geom.row.depth >= 2 ? 5 : 6;
                 const progressPct = Math.max(0, Math.min(100, geom.row.computedProgress ?? 0));
                 const progressW = settings.showProgress ? (bw * progressPct) / 100 : 0;
-                const labelInside = geom.labelPlacement === 'inside' && bw >= 70;
+                const visibleBx = Math.max(0, bx);
+                const visibleBw = bx < 0 ? Math.max(0, bx + bw - visibleBx) : bw;
+                const labelInside = geom.labelPlacement === 'inside' && visibleBw >= 70;
                 const iconShift = geom.row.resolvedIcon ? 16 : 0;
-                const labelX = labelInside ? bx + 10 + iconShift : bx + bw + 12;
+                const labelX = labelInside ? visibleBx + 10 + iconShift : bx + bw + 12;
 
                 return (
                   <g
@@ -1043,7 +1045,7 @@ export const TimelineCanvas = memo(function TimelineCanvas({
                         {geom.row.resolvedIcon && (
                           <SvgCharm
                             icon={geom.row.resolvedIcon}
-                            x={bx + 8}
+                            x={visibleBx + 8}
                             y={geom.centerY - 6}
                             size={12}
                             color={swatch.textOnBar}

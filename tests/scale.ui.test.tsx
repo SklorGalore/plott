@@ -58,5 +58,31 @@ describe('Large-scale UI virtualization & responsiveness (4,000+ entries across 
     fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
     expect(screen.getByText(/Slide 1 of \d+/i)).toBeTruthy();
     expect(screen.getByText(/1600 × 900 px/i)).toBeTruthy();
+
+    // Switch Export to Custom Range (1 year out of 35 years) -> range updates and slide count shrinks
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Range' }));
+    fireEvent.change(screen.getByLabelText('Export start date'), {
+      target: { value: '2015-01-01' },
+    });
+    fireEvent.change(screen.getByLabelText('Export end date'), {
+      target: { value: '2015-12-31' },
+    });
+    expect(screen.getByText('2015-01-01 → 2015-12-31')).toBeTruthy();
+
+    // Close Export modal and apply a viewing Date Range via FilterColorBar
+    fireEvent.click(screen.getByLabelText('Close export modal'));
+    fireEvent.click(screen.getByRole('button', { name: /Date Range/i }));
+    fireEvent.change(screen.getByLabelText('View start date'), {
+      target: { value: '2010-01-01' },
+    });
+    fireEvent.change(screen.getByLabelText('View end date'), {
+      target: { value: '2010-12-31' },
+    });
+    expect(screen.getByText('2010-01-01 → 2010-12-31')).toBeTruthy();
+    expect(screen.getByText(/Showing \d+ of 4000/i)).toBeTruthy();
+
+    // Clear viewing date range restores full view
+    fireEvent.click(screen.getByLabelText('Clear date range'));
+    expect(screen.queryByText('2010-01-01 → 2010-12-31')).toBeNull();
   });
 });

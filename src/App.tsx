@@ -124,6 +124,16 @@ function Workspace() {
     el.scrollTo({ left: targetLeft, behavior: 'smooth' });
   }, [layout.todayX]);
 
+  // Reset horizontal scroll to the start of a newly applied custom date range
+  const rangeStart = filter.dateRange?.start ?? null;
+  const rangeEnd = filter.dateRange?.end ?? null;
+  useEffect(() => {
+    if (!rangeStart && !rangeEnd) return;
+    if (timelineScrollRef.current) {
+      timelineScrollRef.current.scrollLeft = 0;
+    }
+  }, [rangeStart, rangeEnd]);
+
   // Center near Today on first mount
   const didInitialScrollRef = useRef(false);
   useEffect(() => {

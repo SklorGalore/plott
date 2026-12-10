@@ -89,15 +89,27 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   iconFieldMap: {},
 };
 
+export interface DateRangeFilter {
+  /** Inclusive start date (YYYY-MM-DD) or null for unbounded */
+  start: string | null;
+  /** Inclusive end date (YYYY-MM-DD) or null for unbounded */
+  end: string | null;
+  /** When true (default), hide items that do not overlap [start, end] */
+  hideOutside?: boolean;
+}
+
 export interface FilterState {
   query: string;
   /** Selected allowed values per field name (OR within a field, AND across fields) */
   fields: Record<string, string[]>;
+  /** Optional custom date range window for viewing */
+  dateRange?: DateRangeFilter;
 }
 
 export const EMPTY_FILTER: FilterState = {
   query: '',
   fields: {},
+  dateRange: undefined,
 };
 
 export type SortDirection = 'asc' | 'desc';
@@ -189,6 +201,7 @@ export interface FlatRow {
 export type ExportPreset = 'auto' | 'slide-16-9' | 'report' | 'compact';
 export type SlideFitMode = 'paginate' | 'single';
 export type BarLabelMode = 'auto' | 'inside' | 'none';
+export type ExportDateRangeMode = 'auto' | 'custom';
 
 export interface ExportOptions {
   preset: ExportPreset;
@@ -206,6 +219,10 @@ export interface ExportOptions {
   sharpCorners: boolean;
   sidebarWidth: number;
   padding: number;
+  dateRangeMode: ExportDateRangeMode;
+  customStartDate: string;
+  customEndDate: string;
+  hideOutsideDateRange: boolean;
 }
 
 export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
@@ -224,4 +241,8 @@ export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
   sharpCorners: false,
   sidebarWidth: 320,
   padding: 28,
+  dateRangeMode: 'auto',
+  customStartDate: '',
+  customEndDate: '',
+  hideOutsideDateRange: true,
 };
