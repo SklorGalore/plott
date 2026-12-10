@@ -1,6 +1,6 @@
 # plott
 
-A local-first, editorial-grade web studio for creating presentation-ready Gantt charts — designed for **product roadmaps**, **engineering delivery schedules**, and **transmission & generation outage coordination**.
+A local-first, editorial-grade web studio for creating beautiful, presentation-ready Gantt charts.
 
 Built with **React 19**, **TypeScript**, **Tailwind CSS v4**, and a pure framework-free **SVG rendering engine** that guarantees pixel-exact parity between the interactive workspace and exported `.svg` / Retina `.png` files.
 
@@ -8,13 +8,15 @@ Built with **React 19**, **TypeScript**, **Tailwind CSS v4**, and a pure framewo
 
 ## Previews
 
-### Transmission & Generation Outage Coordination (16:9 PowerPoint Slide Export · Sharp 90° Corners)
-![90-Day Regional Transmission & Generation Outage Plan](docs/images/grid-outages-slide.svg)
-
-### Product Launch Roadmap (Editorial Light & Nordic Dark)
+### Editorial Light & Dark Modes
 ![Product Launch Roadmap — Light Mode](docs/images/product-launch-light.svg)
 
 ![Product Launch Roadmap — Dark Mode](docs/images/product-launch-dark.svg)
+
+### Dense Schedules & PowerPoint 16:9 Multi-Slide Export
+Supports arbitrary metadata columns, column sorting, multi-field filtering, value-based coloring, Lucide icon charms, and auto-paginated `1600 × 900` slides with sharp 90° corners:
+
+![16:9 PowerPoint Multi-Slide Export Example](docs/images/grid-outages-slide.svg)
 
 ---
 
@@ -22,25 +24,25 @@ Built with **React 19**, **TypeScript**, **Tailwind CSS v4**, and a pure framewo
 
 - **Interactive Visual Studio**:
   - Hierarchical **Phases / Groups**, **Tasks**, recursive **Subtasks**, and **Diamond Milestones** with automatic group summary brackets and progress roll-ups.
-  - Direct timeline manipulation: drag bars/milestones to reschedule (day-snapping with live date-range HUD), drag left/right edges to resize, and zoom across **Day**, **Week**, **Month**, and **Quarter** views.
+  - Direct timeline manipulation: drag bars and milestones to reschedule (day-snapping with a live date-range HUD), drag left/right edges to resize, and zoom across **Day**, **Week**, **Month**, and **Quarter** views.
   - 50-step **Undo / Redo** (`⌘Z` / `⌘⇧Z`) and automatic `localStorage` persistence — zero backend required.
 - **Orthogonal Dependency Arrows**:
-  - Finish-to-Start dependency links with smooth rounded-corner Manhattan routing that navigates around overlapping bars without cutting through them.
+  - Finish-to-Start dependency connectors with smooth rounded-corner orthogonal routing that navigates cleanly around overlapping bars.
   - Cycle detection, automatic cleanup on delete, live drag re-routing, and **drag-to-connect** right-edge handles directly on the canvas.
-- **Arbitrary Metadata Columns, Sorting & Filtering**:
-  - Attach any custom key-value fields (`Voltage`, `MW`, `Status`, `WorkType`, `Zone`, `Recall`, `Ticket`, etc.) via the Inspector, YAML/JSON, or CSV import.
-  - Toggle any metadata field as an aligned sidebar & export column, click any column header to **sort** (`asc` → `desc` → default, with smart numeric/unit parsing for `1150 MW`, `500 kV`, `24h`), and filter across search + multi-select facets.
-- **Dynamic Value Coloring & Custom Hex Colors**:
-  - 4 curated editorial palettes (**Editorial**, **Nordic**, **Monochrome Ink**, **Studio**) in **Light** and **Dark** modes, plus arbitrary **`#RRGGBB` custom hex colors** with automatic WCAG luminance contrast text and progress shading.
-  - **Color by** any metadata field (e.g., `Status`, `Voltage`, `WorkType`, `Assignee`) with customizable per-value colors and automatic semantic legends in exports.
+- **Custom Metadata Columns, Sorting & Filtering**:
+  - Attach any key-value fields (`Status`, `Priority`, `Team`, `Budget`, `Region`, etc.) via the Inspector, YAML/JSON, or CSV import.
+  - Display any field as an aligned sidebar & export column, click column headers to **sort** (`asc` → `desc` → default, with smart numeric/unit parsing), and filter with live search + multi-select facets.
+- **Editorial Themes, Value Coloring & Custom Hex**:
+  - 4 curated palettes (**Editorial**, **Nordic**, **Monochrome Ink**, **Studio**) in **Light** and **Dark** modes, plus arbitrary **`#RRGGBB` custom hex colors** with automatic WCAG luminance contrast text and progress shading.
+  - **Color by** any metadata field (or `Assignee`) with per-value color overrides and automatic semantic legends in exports.
 - **Full Lucide Icon & Emoji Charms**:
-  - 24 instant-load curated charms (**Grid & Energy**, **Status**, **Ops**), searchable lazy-loaded access to **1,800+ Lucide icons** (`utility-pole`, `power-off`, `battery-charging`, `gauge`, etc.), and custom emoji/glyph support for both categories and metadata values.
+  - 24 instant-load curated icons, searchable lazy-loaded access to **1,800+ Lucide icons**, and custom emoji/glyph support for both categories and metadata values — all rendered as crisp vectors in SVG/PNG exports.
 - **PowerPoint 16:9, Report & Vector Exports**:
   - **PowerPoint 16:9 (`1600 × 900`)**: Auto-paginates large schedules into a multi-slide 16:9 deck with locked calendar axes & `Slide 1 / N` badges, or fits all rows cleanly onto 1 slide. Includes **Sharp corners (90°)** and **Timeline Bar Labels** (`Inside Only` / `Full` / `Hidden`) toggles.
   - **Report / Doc (`~1120px`)**, **Compact Banner (`~1280px`)**, and **Auto** presets.
-  - Export crisp standalone **`.svg`**, **1x / 2x / 3x Retina `.png`**, or copy SVG straight to clipboard for PowerPoint / Figma / Keynote.
+  - Export standalone **`.svg`**, **1x / 2x / 3x Retina `.png`**, or copy SVG straight to clipboard for PowerPoint, Keynote, or Figma.
 - **Portable YAML, JSON & CSV**:
-  - Live-synced **YAML / JSON** drawer with Zod validation, plus an RFC-4180 **CSV importer** that auto-maps core columns and preserves every extra spreadsheet column as metadata.
+  - Live-synced **YAML / JSON** editor with Zod validation, plus an RFC-4180 **CSV importer** that auto-maps core columns and preserves every extra spreadsheet column as metadata.
 
 ---
 
@@ -73,65 +75,64 @@ pnpm dev
 
 ### YAML / JSON Schema
 
-Projects save and load cleanly as human-readable YAML or JSON (see `YAML / JSON` in the top bar):
+Projects save and load cleanly as human-readable YAML or JSON (click **YAML / JSON** in the top bar):
 
 ```yaml
-title: Spring Outage Coordination Schedule
-subtitle: Transmission Clearances & Generation Maintenance
+title: Horizon v2.0 Product Launch
+subtitle: Design, Engineering & Go-to-Market Execution Plan
 settings:
   theme: light
   palette: editorial
   zoom: week
-  density: compact
+  density: comfortable
   showWeekends: true
   showToday: true
   showDependencies: true
-  showProgress: false
+  showProgress: true
   visibleColumns:
-    - Voltage
-    - MW
     - Status
+    - Priority
   colorByField: Status
   iconFieldMap:
     Status:
-      Approved: check
-      Pending ISO: clock
-      Forced: flame
+      Done: check
+      In Progress: clock
+      At Risk: alert
 items:
-  - id: grp-tx-north
+  - id: grp-discovery
     type: group
-    name: North 345kV Corridor
+    name: Phase 1 · Discovery & Design
     color: indigo
-    icon: zap
+    icon: compass
     children:
-      - id: tx-3401
+      - id: task-research
         type: task
-        name: Line 3401 Breaker & Relay Testing
+        name: Customer interviews & synthesis
         start: "2026-04-06"
-        end: "2026-04-12"
-        assignee: Substation Ops
+        end: "2026-04-15"
+        progress: 100
+        assignee: Maya
         meta:
-          Voltage: 345 kV
-          MW: "—"
-          Status: Approved
-          Recall: 4h
-      - id: ms-rts
+          Status: Done
+          Priority: P0
+      - id: ms-design-freeze
         type: milestone
-        name: North Corridor Return to Service
-        date: "2026-04-14"
+        name: Design Freeze & RFC Sign-off
+        date: "2026-04-18"
+        color: rose
         dependsOn:
-          - tx-3401
+          - task-research
         meta:
-          Voltage: 345 kV
-          Status: Approved
+          Status: In Progress
+          Priority: P0
 ```
 
 ### CSV Import
 
-Click **Import CSV** in the top bar to upload or paste any `.csv` file (or try the included 40-outage 90-day example at [`examples/regional-grid-outages-40.csv`](examples/regional-grid-outages-40.csv)).
+Click **Import CSV** in the top bar to upload or paste any `.csv` file (a 40-row multi-column sample is included at [`examples/regional-grid-outages-40.csv`](examples/regional-grid-outages-40.csv)).
 
 - **Core columns** (flexible case-insensitive aliases): `id`/`key`, `group`/`phase`/`section`/`parent`, `type`/`kind` (`task`, `milestone`, `group`), `name`/`title`/`task`, `start`/`start_date`, `end`/`due_date`, `date`, `progress`/`%`, `assignee`/`owner`, `color`/`hex` (palette token or `#RRGGBB`), `icon`/`charm`/`emoji`, `depends_on`/`blocked_by` (by ID or exact task name), `notes`.
-- **Custom metadata columns**: Every unrecognized column (e.g., `Ticket`, `Voltage`, `MW`, `Status`, `WorkType`, `Zone`, `Recall`) is automatically imported into `item.meta` and surfaced as sortable, filterable, colorable columns.
+- **Custom metadata columns**: Every unrecognized column (e.g., `Status`, `Priority`, `Team`, `Budget`, `Region`) is automatically captured into `item.meta` and surfaced as sortable, filterable, colorable columns.
 
 ---
 
@@ -166,7 +167,7 @@ src/
 │   ├── schema.ts         # Recursive Zod validation
 │   ├── serialization.ts  # Clean YAML & JSON import/export
 │   ├── csv.ts            # RFC-4180 CSV importer with automatic custom column capture
-│   └── templates.ts      # Starter templates (Product Launch, Outages, 40-Outage 90-Day)
+│   └── templates.ts      # Starter templates (Product Launch, Engineering Cycle, Grid Outages, Blank)
 ├── store/
 │   └── useGanttStore.ts  # React reducer store with undo/redo & localStorage sync
 └── components/           # TopBar, FilterColorBar, TaskSidebar, TimelineCanvas,
